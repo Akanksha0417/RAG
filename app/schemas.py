@@ -1,0 +1,262 @@
+
+from typing import List, Dict, Any, Optional, Literal
+from pydantic import BaseModel, EmailStr, Field, ConfigDict
+
+# Authentication schemas
+
+class UserCreate(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class UserLogin(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class Token(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+
+
+# RAG ingestion schemas
+
+class ChunkPreview(BaseModel):
+    chunk_index: int = Field(..., examples=[0])
+    content: str = Field(
+        ...,
+        examples=["FastAPI is a modern, high-performance web framework for building APIs..."]
+    )
+    metadata_json: Dict[str, Any] = Field(
+        ...,
+        examples=[{"source": "ai_handbook.md", "chunk_index": 0}]
+    )
+
+
+class IngestResponse(BaseModel):
+    source_filename: str = Field(..., examples=["ai_handbook.md"])
+    chunks_indexed: int = Field(
+        ...,
+        description="Total number of vector chunks persisted in pgvector",
+        examples=[12]
+    )
+    embedding_dimension: int = Field(default=384, examples=[384])
+    sample_chunks: List[ChunkPreview]
+
+
+# RAG vector search schemas
+
+class VectorSearchRequest(BaseModel):
+    query: str = Field(
+        ...,
+        min_length=3,
+        description="Natural language search query",
+        examples=["How does OAuth2 token expiration work?"]
+    )
+    top_k: int = Field(
+        default=3,
+        ge=1,
+        le=20,
+        description="Number of top matching chunks to retrieve",
+        examples=[3]
+    )
+    source_filename: Optional[str] = Field(
+        None,
+        description="Optional metadata filter by exact document filename",
+        examples=["ai_handbook.md"]
+    )
+
+
+class RetrievedChunk(BaseModel):
+    id: int
+    source_filename: str
+    chunk_index: int
+    content: str
+    metadata_json: Dict[str, Any]
+    similarity_score: float = Field(
+        ...,
+        description="Cosine similarity score (0.0 to 1.0, higher is more relevant)",
+        examples=[0.8642]
+    )
+
+
+class VectorSearchResponse(BaseModel):
+    query: str
+    results: List[RetrievedChunk]
+
+
+class AskRequest(BaseModel):
+    question: str = Field(
+        ...,
+        min_length=5,
+        description="Natural language question to answer using ingested documents",
+        examples=["What is our engineering policy on API authentication and token expiration?"],
+    )
+
+    top_k: int = Field(
+        default=3,
+        ge=1,
+        le=10,
+        description="Maximum number of context chunks to retrieve from pgvector",
+        examples=[3],
+    )
+
+    min_similarity: float = Field(
+        default=0.30,
+        ge=0.0,
+        le=1.0,
+        description="Minimum similarity threshold required to include a chunk",
+        examples=[0.30],
+    )
+
+    source_filename: Optional[str] = Field(
+        None,
+        description="Optional filter to restrict answering to a specific uploaded document",
+        examples=["engineering_policy.md"],
+    )
+
+    use_cache: bool = Field(
+        default=True,
+        description="Whether to use Redis semantic caching",
+    )
+
+class AskResponse(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+    question: str
+    answer: str = Field(
+        ...,
+        description="LLM-generated answer grounded strictly in retrieved context",
+    )
+    citations: List[RetrievedChunk] = Field(
+        ...,
+        description="Exact document chunks used to synthesize the answer",
+    )
+    model_used: str = Field(..., examples=["llama3.2:1b"])
+    latency_ms: float = Field(
+        ...,
+        description="End-to-end retrieval and generation latency in milliseconds",
+        examples=[642.5],
+    )
+
+    cache_hit: bool = Field(
+        default=False,
+        description="Whether the response was served from semantic cache",
+    )
+
+    cache_similarity: Optional[float] = Field(
+        default=None,
+        description="Similarity score of the matched cached question",
+    )
+
+class ErrorResponse(BaseModel):
+    detail: str
+
+# Lab 11 - RAG Evaluation Schemas
+
+class EvalScoreUpdate(BaseModel):
+    relevance_score: int = Field(
+        ...,
+        ge=1,
+        le=5,
+        description="Human relevance score from 1 to 5"
+    )
+    reviewer_notes: Optional[str] = None
+
+
+class RagEvalResponse(BaseModel):
+    id: int
+    user_id: int
+    question: str
+    retrieved_chunks_json: List[Dict[str, Any]]
+    generated_answer: str
+    retrieval_latency_ms: float
+    total_latency_ms: float
+    relevance_score: Optional[int] = None
+    reviewer_notes: Optional[str] = None
+    created_at: Optional[Any] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+class VectorStoreBenchmarkResult(BaseModel):
+    queries_tested: int
+    chunks_indexed: int
+    milvus_setup_latency_ms: float
+    pgvector_storage_bytes: int
+    milvus_storage_bytes: int
+    pgvector_avg_latency_ms: float
+    milvus_avg_latency_ms: float
+    pgvector_p95_latency_ms: float
+    milvus_p95_latency_ms: float
+    top1_agreement_rate: float
+    metadata_filter_tested: bool
+    metadata_filter_parity: Optional[bool] = None
+    sample_comparison: List[Dict[str, Any]]
+
+class BenchmarkRequest(BaseModel):
+    questions: List[str] = Field(..., min_length=1)
+    top_k: int = Field(default=3, ge=1, le=20)
+    source_filename: Optional[str] = None
+
+
+# Lab 12 - Generative AI Structured Extraction
+
+class SupportTicketExtraction(BaseModel):
+    customer_name: Optional[str] = Field(
+        None,
+        description="Customer or reporter name if mentioned"
+    )
+    category: Literal[
+        "billing",
+        "authentication",
+        "bug_report",
+        "feature_request",
+        "general"
+    ]
+    priority: Literal["low", "medium", "high", "critical"]
+    sentiment: Literal[
+        "positive",
+        "neutral",
+        "frustrated",
+        "angry"
+    ]
+    summary: str
+    action_items: List[str]
+
+
+class CandidateProfileExtraction(BaseModel):
+    full_name: str
+    total_years_experience: float = Field(ge=0)
+    primary_skills: List[str]
+    highest_education: Optional[str] = None
+    recommended_track: Literal[
+        "data_engineering",
+        "cognitive_ai",
+        "backend_platform",
+        "general"
+    ]
+
+
+class TokenUsageTelemetry(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
+    model_used: str
+    prompt_tokens: int
+    completion_tokens: int
+    total_tokens: int
+    latency_ms: float
+
+
+class ExtractionRequest(BaseModel):
+    raw_text: str = Field(..., min_length=15)
+    extraction_type: Literal[
+        "support_ticket",
+        "candidate_profile"
+    ] = "support_ticket"
+    temperature: float = Field(default=0.0, ge=0.0, le=1.0)
+    max_tokens: int = Field(default=512, ge=64, le=2048)
+
+
+class ExtractionResponse(BaseModel):
+    extraction_type: str
+    extracted_data: Dict[str, Any]
+    telemetry: TokenUsageTelemetry
