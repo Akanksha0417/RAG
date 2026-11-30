@@ -34,15 +34,27 @@ def extract_structured_data(request):
 
     target_schema = schemas[request.extraction_type]
 
+
     prompt = ChatPromptTemplate.from_messages([
         (
             "system",
-            "You are an information extraction assistant. "
-            "Extract information accurately using the supplied schema. "
-            "Do not invent missing information.",
+            "You are a precise information extraction assistant. "
+            "Return data matching the supplied schema exactly. "
+            "For full_name, return the person's complete name as a string. "
+            "For total_years_experience, return a number. "
+            "For primary_skills, return a list of strings. "
+            "For highest_education, return the education qualification "
+            "as a plain string when mentioned. For example: "
+            "Bachelor's degree in Computer Science. "
+            "If education is not mentioned, return null. "
+            "Never return an empty object for highest_education. "
+            "For recommended_track, select one allowed value. "
+            "Do not invent missing information. "
+            "Return no explanations or Markdown."
         ),
         ("human", "{raw_text}"),
     ])
+
 
     try:
         llm = _get_extraction_llm(
@@ -60,15 +72,22 @@ def extract_structured_data(request):
         )
 
         if result.get("parsing_error"):
-            raise HTTPException(
-                status_code=422,
-                detail="The model response could not be parsed.",
+            print(
+                "Structured output parsing error:",
+                repr(result["parsing_error"]),
             )
 
         raw_message = result.get("raw")
         parsed = result.get("parsed")
 
         if raw_message is None or parsed is None:
+            print("RAW MODEL RESPONSE:", repr(raw_message))
+            print("PARSED MODEL RESPONSE:", repr(parsed))
+            print(
+                "PARSING ERROR:",
+                repr(result.get("parsing_error")),
+            )
+
             raise HTTPException(
                 status_code=422,
                 detail="The model returned no valid structured extraction.",
