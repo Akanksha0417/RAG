@@ -1,13 +1,9 @@
 
 from fastapi import (
-    Depends,
-    FastAPI,
-    File,
-    HTTPException,
-    UploadFile,
-    status,
+    Depends, FastAPI, File, HTTPException, UploadFile, status,
     Response,
 )
+from fastapi.responses import StreamingResponse
 
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import text, func
@@ -49,6 +45,13 @@ TAGS_METADATA = [
             "Structured information extraction using Ollama "
             "with token usage telemetry."
         ),
+    },
+    {
+    "name": "Generative AI Streaming",
+    "description": (
+        "Authenticated real-time Ollama token streaming "
+        "using Server-Sent Events (SSE)."
+    ),
     },
 ]
 
@@ -620,3 +623,32 @@ def get_genai_usage(
         "total_completion_tokens": usage[1],
         "total_tokens": usage[2],
     }
+
+
+# --------------------------------------------------
+# 14. PROTECTED: REAL-TIME GENAI SSE CHAT STREAMING
+# --------------------------------------------------
+
+@app.post(
+    "/genai/chat/stream",
+    tags=["Generative AI Streaming"],
+    summary="Stream Ollama responses using Server-Sent Events",
+)
+async def stream_genai_chat(
+    payload: schemas.StreamChatRequest,
+    current_user: models.User = Depends(
+        security.get_current_active_user
+    ),
+):
+    return StreamingResponse(
+        genai_service.stream_chat_events(
+            request=payload,
+            current_user_id=current_user.id,
+        ),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
