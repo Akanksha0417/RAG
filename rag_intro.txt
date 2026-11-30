@@ -1,0 +1,9 @@
+# Introduction to Artificial Intelligence
+
+Artificial Intelligence (AI) is a branch of computer science that focuses on creating machines capable of performing tasks that normally require human intelligence.
+
+Machine Learning is a subset of AI that allows computers to learn patterns from data and improve their performance without being explicitly programmed for every task.
+
+Retrieval-Augmented Generation (RAG) combines information retrieval with language generation. It retrieves relevant information from a knowledge base and uses that information to generate accurate answers.
+
+Vector databases store numerical representations of text called embeddings. These embeddings help applications find semantically similar information.
