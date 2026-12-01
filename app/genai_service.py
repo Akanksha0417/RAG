@@ -13,6 +13,21 @@ from app.schemas import (
     CandidateProfileExtraction,
 )
 
+# Lab 14 - Multi-Turn Chat Model Configuration
+
+LLM_MODEL_NAME = os.getenv("OLLAMA_MODEL", "llama3.2:1b")
+
+
+def _build_chat_model(temperature=0.3, max_tokens=1024):
+    return ChatOllama(
+        model=LLM_MODEL_NAME,
+        base_url=os.getenv(
+            "OLLAMA_BASE_URL",
+            "http://host.docker.internal:11434",
+        ),
+        temperature=temperature,
+        num_predict=max_tokens,
+    )
 
 def _get_extraction_llm(temperature: float, max_tokens: int):
     return ChatOllama(

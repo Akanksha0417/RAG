@@ -8,8 +8,9 @@ from sqlalchemy import (
     ForeignKey,
     JSON,
     Float,
-    func
+    func,
 )
+from sqlalchemy.orm import relationship
 from pgvector.sqlalchemy import Vector
 
 from app.database import Base
@@ -110,4 +111,79 @@ class GenAITokenLog(Base):
         DateTime(timezone=True),
         server_default=func.now(),
         nullable=False
+    )
+
+
+# Lab 14 - Stateful Multi-Turn Chat Memory
+
+class ChatSession(Base):
+    __tablename__ = "chat_sessions"
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True
+    )
+
+    title = Column(
+        String(200),
+        nullable=False,
+        default="New AI Conversation"
+    )
+
+    system_prompt = Column(
+        Text,
+        nullable=False,
+        default="You are a helpful AI engineering assistant. Maintain context across conversation turns."
+    )
+
+    created_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False
+    )
+
+    updated_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False
+    )
+
+    messages = relationship(
+        "ChatMessage",
+        back_populates="session",
+        cascade="all, delete-orphan",
+        order_by="ChatMessage.id.asc()"
+    )
+
+
+class ChatMessage(Base):
+    __tablename__ = "chat_messages"
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    session_id = Column(
+        Integer,
+        ForeignKey("chat_sessions.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True
+    )
+
+    role = Column(String(20), nullable=False)  # "human" or "ai"
+
+    content = Column(Text, nullable=False)
+
+    created_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False
+    )
+
+    session = relationship(
+        "ChatSession",
+        back_populates="messages"
     )
