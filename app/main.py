@@ -1,4 +1,4 @@
-
+﻿
 from fastapi import (
     Depends,
     FastAPI,
@@ -13,7 +13,7 @@ from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import text, func
 from sqlalchemy.orm import Session
 
-from . import models, rag_service, schemas, security, semantic_cache, milvus_benchmark
+from . import models, rag_service, schemas, security, semantic_cache, milvus_benchmark, agentic_tools
 from .database import engine, get_db
 
 
@@ -42,6 +42,10 @@ TAGS_METADATA = [
             "Document ingestion, recursive text chunking, "
             "pgvector indexing, and semantic retrieval."
         ),
+    },
+    {
+        "name": "Agentic AI Workflows",
+        "description": "Dynamic multi-tool agent for knowledge search, finance calculations, and user lookup.",
     },
 ]
 
@@ -536,3 +540,30 @@ def compare_vector_stores(
         ),
         "sample_comparison": comparisons,
     }
+
+# --------------------------------------------------
+# 12. PROTECTED: AGENTIC AI MULTI-TOOL CHAT
+# --------------------------------------------------
+
+@app.post(
+    "/agent/tools-chat",
+    response_model=schemas.MultiToolResponse,
+    tags=["Agentic AI Workflows"],
+    summary="Run the dynamic multi-tool AI agent",
+    description="Dynamically selects and executes the available agent tools.",
+    responses={
+        401: {"description": "Unauthorized access"},
+    },
+)
+def run_multi_tool_agent(
+    payload: schemas.MultiToolRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(
+        security.get_current_active_user
+    ),
+):
+    return agentic_tools.execute_multi_tool_query(
+        db=db,
+        query=payload.query,
+        user_id=current_user.id,
+    )

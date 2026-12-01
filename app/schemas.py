@@ -195,3 +195,35 @@ class BenchmarkRequest(BaseModel):
     questions: List[str] = Field(..., min_length=1)
     top_k: int = Field(default=3, ge=1, le=20)
     source_filename: Optional[str] = None
+
+# Lab 16 - Agentic AI Multi-Tool Agent Schemas
+
+class MultiToolRequest(BaseModel):
+    query: str = Field(
+        ...,
+        min_length=4,
+        description="Natural language query for the multi-tool agent",
+        examples=["Calculate the ROI for an investment and look up a user"]
+    )
+
+
+class InvokedToolRecord(BaseModel):
+    tool_name: str = Field(
+        ...,
+        examples=["postgres_user_lookup"]
+    )
+    arguments: Dict[str, Any] = Field(
+        ...,
+        examples=[{"email": "user@example.com"}]
+    )
+    output: str = Field(
+        ...,
+        examples=["User lookup completed."]
+    )
+
+
+class MultiToolResponse(BaseModel):
+    query: str
+    final_answer: str
+    selected_tools: List[InvokedToolRecord]
+    latency_ms: float
