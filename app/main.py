@@ -18,6 +18,7 @@ from . import (
     milvus_benchmark,
     genai_service,
     chat_memory,
+    agent_service,
 )
 from .database import engine, get_db
 
@@ -65,8 +66,9 @@ TAGS_METADATA = [
         {
         "name": "Generative AI Services",
         "description": (
-            "Stateful multi-turn chat sessions with PostgreSQL "
-            "conversation history and Redis caching."
+            "Stateful multi-turn chat sessions and LLM tool-calling "
+            "agents with PostgreSQL conversation history, Redis "
+            "caching, and enterprise platform tools."
         ),
     },
 ]
@@ -802,3 +804,52 @@ def delete_chat_session(
         "message": "Chat session deleted successfully",
         "session_id": session_id,
     }
+
+# --------------------------------------------------
+# 19. LAB 15 - PROTECTED TOOL-CALLING AGENT
+# --------------------------------------------------
+
+@app.post(
+    "/genai/agent",
+    response_model=schemas.AgentResponse,
+    tags=["Generative AI Services"],
+    summary="Run an LLM agent with enterprise tools",
+)
+def run_genai_agent(
+    payload: schemas.AgentRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(
+        security.get_current_active_user
+    ),
+):
+    result = agent_service.run_agent(
+        task=payload.task,
+        db=db,
+        current_user=current_user,
+        max_iterations=payload.max_iterations,
+    )
+
+    telemetry = result["telemetry"]
+
+    token_log = models.GenAITokenLog(
+        user_id=current_user.id,
+        endpoint="/genai/agent",
+        model_name=telemetry["model_used"],
+        extraction_type="tool_calling_agent",
+        prompt_tokens=telemetry["prompt_tokens"],
+        completion_tokens=telemetry["completion_tokens"],
+        total_tokens=telemetry["total_tokens"],
+        latency_ms=telemetry["latency_ms"],
+    )
+
+    try:
+        db.add(token_log)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to save agent token usage telemetry.",
+        )
+
+    return result
