@@ -13,7 +13,7 @@ from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import text, func
 from sqlalchemy.orm import Session
 
-from . import models, rag_service, schemas, security, semantic_cache, milvus_benchmark, agentic_tools
+from . import models, rag_service, schemas, security, semantic_cache, milvus_benchmark, agentic_tools, agent_memory
 from .database import engine, get_db
 
 
@@ -567,3 +567,70 @@ def run_multi_tool_agent(
         query=payload.query,
         user_id=current_user.id,
     )
+
+
+# --------------------------------------------------
+# 13. LAB 17: REDIS-BACKED AGENT MEMORY
+# --------------------------------------------------
+
+@app.post(
+    "/agent/memory-chat",
+    response_model=schemas.AgentMemoryResponse,
+    tags=["Agentic AI Workflows"],
+    summary="Run multi-tool agent with Redis short-term memory",
+)
+def run_agent_memory_chat(
+    payload: schemas.AgentMemoryRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(
+        security.get_current_active_user
+    ),
+):
+    return agent_memory.run_agent_with_redis_memory(
+        db=db,
+        user_id=current_user.id,
+        session_id=payload.session_id,
+        query=payload.query,
+        max_history_turns=payload.max_history_turns,
+    )
+
+
+@app.get(
+    "/agent/memory/{session_id}",
+    response_model=schemas.RedisMemoryInspectResponse,
+    tags=["Agentic AI Workflows"],
+    summary="Inspect Redis agent memory",
+)
+def inspect_agent_memory(
+    session_id: str,
+    current_user: models.User = Depends(
+        security.get_current_active_user
+    ),
+):
+    return agent_memory.inspect_short_term_memory(
+        user_id=current_user.id,
+        session_id=session_id,
+    )
+
+
+@app.delete(
+    "/agent/memory/{session_id}",
+    tags=["Agentic AI Workflows"],
+    summary="Clear Redis agent memory",
+)
+def clear_agent_memory(
+    session_id: str,
+    current_user: models.User = Depends(
+        security.get_current_active_user
+    ),
+):
+    deleted = agent_memory.clear_short_term_memory(
+        user_id=current_user.id,
+        session_id=session_id,
+    )
+
+    return {
+        "session_id": session_id,
+        "deleted": deleted,
+        "message": "Memory cleared." if deleted else "No memory found.",
+    }
