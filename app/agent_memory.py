@@ -1,6 +1,7 @@
 
 import json
 import time
+import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List
 
@@ -11,6 +12,8 @@ from sqlalchemy.orm import Session
 
 from . import agentic_tools, semantic_cache, rag_service
 
+
+logger = logging.getLogger(__name__)
 
 AGENT_MEMORY_TTL_SECONDS = 1800  # 30 minutes
 
@@ -67,7 +70,7 @@ def append_short_term_memory(
         pipe.expire(key, AGENT_MEMORY_TTL_SECONDS)
         pipe.execute()
     except Exception:
-        pass
+        logger.exception("Failed to persist agent short-term memory")
 
 
 def inspect_short_term_memory(

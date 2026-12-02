@@ -13,7 +13,17 @@ from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import text, func
 from sqlalchemy.orm import Session
 
-from . import models, rag_service, schemas, security, semantic_cache, milvus_benchmark, agentic_tools, agent_memory
+from . import (
+    models,
+    rag_service,
+    schemas,
+    security,
+    semantic_cache,
+    milvus_benchmark,
+    agentic_tools,
+    agent_memory,
+    langgraph_agent,
+)
 from .database import engine, get_db
 
 
@@ -633,4 +643,54 @@ def clear_agent_memory(
         "session_id": session_id,
         "deleted": deleted,
         "message": "Memory cleared." if deleted else "No memory found.",
+    }
+
+# --------------------------------------------------
+# 14. LAB 18: LANGGRAPH AGENT WORKFLOW
+# --------------------------------------------------
+
+@app.post(
+    "/agent/graph",
+    response_model=schemas.GraphChatResponse,
+    tags=["Agentic AI Workflows"],
+    summary="Run the LangGraph agent workflow",
+    description=(
+        "Classifies user intent and conditionally routes "
+        "requests through RAG retrieval, tool execution, "
+        "and final response nodes. Uses Redis short-term memory."
+    ),
+)
+def run_langgraph_chat(
+    payload: schemas.GraphChatRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(
+        security.get_current_active_user
+    ),
+):
+    return langgraph_agent.run_langgraph_assistant(
+        db=db,
+        user_id=current_user.id,
+        session_id=payload.session_id,
+        query=payload.query,
+    )
+
+
+@app.get(
+    "/agent/graph/diagram",
+    tags=["Agentic AI Workflows"],
+    summary="View the LangGraph workflow diagram",
+)
+def get_langgraph_diagram(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(
+        security.get_current_active_user
+    ),
+):
+    graph = langgraph_agent.build_assistant_graph(
+        db=db,
+        user_id=current_user.id,
+    )
+
+    return {
+        "diagram": graph.get_graph().draw_mermaid()
     }
