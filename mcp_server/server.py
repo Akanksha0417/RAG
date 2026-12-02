@@ -6,6 +6,7 @@ import os
 from typing import Literal, Optional
 
 from mcp.server.fastmcp import FastMCP
+from mcp.server.transport_security import TransportSecuritySettings
 from sqlalchemy import func
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -14,7 +15,13 @@ from app import models, rag_service
 from app.agentic_tools import _safe_eval_arithmetic
 
 
-mcp = FastMCP("Enterprise RAG MCP Server")
+mcp = FastMCP(
+    "Enterprise RAG MCP Server",
+    transport_security=TransportSecuritySettings(
+        allowed_hosts=["mcp:8001", "localhost:8001", "127.0.0.1:8001"],
+    ),
+)
+
 
 
 @mcp.tool()
