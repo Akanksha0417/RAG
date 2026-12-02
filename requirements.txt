@@ -1,10 +1,10 @@
-
+﻿
 fastapi==0.115.0
-uvicorn[standard]==0.30.6
+uvicorn[standard]==0.34.0
 sqlalchemy==2.0.35
 psycopg2-binary==2.9.9
-pydantic[email]==2.9.2
-PyJWT==2.9.0
+pydantic[email]==2.11.7
+PyJWT==2.10.1
 passlib[bcrypt]==1.7.4
 bcrypt==4.0.1
 redis==5.2.0
@@ -22,3 +22,10 @@ pymilvus==2.4.9
 requests==2.32.3
 langgraph==1.0.3
 langgraph-prebuilt==1.0.3
+
+mcp[cli]==1.25.0
+
+starlette==0.38.6
+
+sse-starlette==2.1.3
+
