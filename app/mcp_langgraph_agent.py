@@ -1,3 +1,4 @@
+
 import os
 import sys
 import time
@@ -30,7 +31,7 @@ class McpAgentGraphState(TypedDict):
 
 
 def _get_mcp_connections():
-    mcp_url = os.getenv("MCP_SERVER_URL")
+    mcp_url = os.getenv("MCP_SERVER_URL", "").strip()
 
     if mcp_url:
         return {
@@ -69,6 +70,7 @@ def build_mcp_assistant_graph(
 ):
     llm = rag_service._get_llm()
     llm_with_tools = llm.bind_tools(mcp_tools)
+
     classifier = llm.with_structured_output(
         langgraph_agent.IntentClassification
     )
@@ -80,27 +82,48 @@ def build_mcp_assistant_graph(
         query_lower = query.lower()
 
         knowledge_keywords = [
-            "according to", "uploaded document", "knowledge base",
-            "document", "policy", "guidelines", "in the file",
-            "from our docs", "engineering_policy",
+            "according to",
+            "uploaded document",
+            "knowledge base",
+            "document",
+            "policy",
+            "guidelines",
+            "in the file",
+            "from our docs",
+            "engineering_policy",
         ]
+
         tool_keywords = [
-            "calculate", "calculation", "cagr", "roi", "arithmetic",
-            "multiply", "divide", "subtract", "how many users",
-            "registered users", "database", "count users",
+            "calculate",
+            "calculation",
+            "cagr",
+            "roi",
+            "arithmetic",
+            "multiply",
+            "divide",
+            "subtract",
+            "how many users",
+            "registered users",
+            "registered user",
+            "database",
+            "count users",
+            "look up",
         ]
 
         needs_knowledge = any(
             word in query_lower for word in knowledge_keywords
         )
+
         needs_tool = any(
             word in query_lower for word in tool_keywords
         )
 
         if needs_knowledge:
             intent = "knowledge_rag"
+
         elif needs_tool:
             intent = "tool_action"
+
         else:
             classification = await classifier.ainvoke([
                 SystemMessage(
@@ -114,6 +137,7 @@ def build_mcp_assistant_graph(
                 ),
                 HumanMessage(content=query),
             ])
+
             intent = classification.intent_category
 
         return {
@@ -123,6 +147,7 @@ def build_mcp_assistant_graph(
 
     async def rag_retrieval_node(state: McpAgentGraphState):
         query = str(state["messages"][-1].content)
+
         query_vector = rag_service.embeddings_model.embed_query(query)
 
         distance_expr = models.DocumentChunk.embedding.cosine_distance(
@@ -141,14 +166,21 @@ def build_mcp_assistant_graph(
         )
 
         chunks = []
+
         for chunk, distance in rows:
-            similarity = round(max(0.0, 1.0 - float(distance)), 4)
+            similarity = round(
+                max(0.0, 1.0 - float(distance)),
+                4,
+            )
+
             chunks.append(
-                f"[{chunk.source_filename} | Chunk #{chunk.chunk_index} | "
+                f"[{chunk.source_filename} | "
+                f"Chunk #{chunk.chunk_index} | "
                 f"Score: {similarity}]: {chunk.content}"
             )
 
         context = "\n\n".join(chunks)
+
         if not context:
             context = (
                 "No matching documents found in the authenticated "
@@ -163,14 +195,19 @@ def build_mcp_assistant_graph(
     async def agent_reason_node(state: McpAgentGraphState):
         context = state.get("retrieved_context", "")
         intent = state.get("intent_category", "")
+
         query = str(state["messages"][-1].content)
         query_lower = query.lower()
 
         database_request = any(
             word in query_lower
             for word in [
-                "how many users", "registered users",
-                "database", "count users",
+                "how many users",
+                "registered users",
+                "registered user",
+                "database",
+                "count users",
+                "look up",
             ]
         )
 
@@ -181,19 +218,24 @@ def build_mcp_assistant_graph(
         )
 
         system_prompt = (
-            "You are a helpful enterprise AI assistant. Use available "
-            "MCP tools when necessary. Do not invent facts or claim "
-            "tools were executed when they were not."
+            "You are a helpful enterprise AI assistant. "
+            "Use available MCP tools when necessary. "
+            "Do not invent facts or claim tools were executed "
+            "when they were not."
         )
 
         system_prompt += (
-            "\nFor database requests, use postgres_user_lookup when applicable. "
-            "For ROI, call finance_calculator with operation='roi', "
-            "initial_value, and final_value only. Do not provide periods or "
-            "expression for ROI. For CAGR, provide initial_value, final_value, "
-            "and periods. For arithmetic, provide expression. "
-            "Never pass an object or empty dictionary as a numeric argument. "
-            "Use actual tool results rather than guessing."
+            "\nFor database requests, use postgres_user_lookup. "
+            "For ROI, call finance_calculator with "
+            "operation='roi', initial_value, and final_value only. "
+            "For CAGR, use operation='cagr', initial_value, "
+            "final_value, and periods. "
+            "For arithmetic, ALWAYS use operation='arithmetic' "
+            "and provide expression as a string. "
+            "Example: operation='arithmetic', expression='2000 * 1'. "
+            "Never use a result field. Never omit operation. "
+            "Never pass an object or empty dictionary as a numeric "
+            "argument. Use actual tool results rather than guessing."
         )
 
         if context:
@@ -217,23 +259,30 @@ def build_mcp_assistant_graph(
         ):
             response = AIMessage(
                 content="",
-                tool_calls=[{
-                    "name": "postgres_user_lookup",
-                    "args": {},
-                    "id": str(uuid.uuid4()),
-                    "type": "tool_call",
-                }],
+                tool_calls=[
+                    {
+                        "name": "postgres_user_lookup",
+                        "args": {},
+                        "id": str(uuid.uuid4()),
+                        "type": "tool_call",
+                    }
+                ],
             )
+
         elif context and database_request and database_tool_executed:
-            system_prompt += (
-                "\nThe database lookup has executed. Combine its actual "
-                "result with the verified document context. Do not call "
-                "another tool."
+            messages[0] = SystemMessage(
+                content=(
+                    system_prompt
+                    + "\nThe database lookup has executed. "
+                    "Use its actual result and do not call another tool."
+                )
             )
-            messages[0] = SystemMessage(content=system_prompt)
+
             response = await llm.ainvoke(messages)
+
         elif intent in ("knowledge_rag", "general_chat") and not database_request:
             response = await llm.ainvoke(messages)
+
         else:
             response = await llm_with_tools.ainvoke(messages)
 
@@ -241,19 +290,24 @@ def build_mcp_assistant_graph(
             "messages": [response],
             "execution_path": ["agent_reason"],
         }
+
     tool_node = ToolNode(mcp_tools)
 
     async def tools_node(state: McpAgentGraphState):
         result = await tool_node.ainvoke(state)
+
         return {
             **result,
             "execution_path": ["tools"],
         }
 
     async def final_respond_node(state: McpAgentGraphState):
-        return {"execution_path": ["final_respond"]}
+        return {
+            "execution_path": ["final_respond"],
+        }
 
     workflow = StateGraph(McpAgentGraphState)
+
     workflow.add_node("understand", understand_node)
     workflow.add_node("rag_retrieval", rag_retrieval_node)
     workflow.add_node("agent_reason", agent_reason_node)
@@ -261,6 +315,7 @@ def build_mcp_assistant_graph(
     workflow.add_node("final_respond", final_respond_node)
 
     workflow.set_entry_point("understand")
+
     workflow.add_conditional_edges(
         "understand",
         lambda state: (
@@ -273,12 +328,18 @@ def build_mcp_assistant_graph(
             "agent_reason": "agent_reason",
         },
     )
+
     workflow.add_edge("rag_retrieval", "agent_reason")
+
     workflow.add_conditional_edges(
         "agent_reason",
         tools_condition,
-        {"tools": "tools", END: "final_respond"},
+        {
+            "tools": "tools",
+            END: "final_respond",
+        },
     )
+
     workflow.add_edge("tools", "agent_reason")
     workflow.add_edge("final_respond", END)
 
@@ -300,19 +361,28 @@ async def run_mcp_langgraph_assistant(
     )
 
     initial_messages = []
+
     for turn in stored_turns:
         if turn["role"] == "human":
-            initial_messages.append(HumanMessage(content=turn["content"]))
+            initial_messages.append(
+                HumanMessage(content=turn["content"])
+            )
+
         elif turn["role"] == "ai":
-            initial_messages.append(AIMessage(content=turn["content"]))
+            initial_messages.append(
+                AIMessage(content=turn["content"])
+            )
 
     initial_messages.append(HumanMessage(content=query))
 
     mcp_client = MultiServerMCPClient(_get_mcp_connections())
+
     mcp_tools = await mcp_client.get_tools()
 
     if not mcp_tools:
-        raise RuntimeError("No tools were discovered from the MCP server.")
+        raise RuntimeError(
+            "No tools were discovered from the MCP server."
+        )
 
     graph = build_mcp_assistant_graph(
         db=db,
@@ -333,10 +403,14 @@ async def run_mcp_langgraph_assistant(
     ai_messages = [
         message
         for message in final_state["messages"]
-        if isinstance(message, AIMessage) and not message.tool_calls
+        if isinstance(message, AIMessage)
+        and not message.tool_calls
     ]
+
     final_answer = (
-        str(ai_messages[-1].content).strip() if ai_messages else ""
+        str(ai_messages[-1].content).strip()
+        if ai_messages
+        else ""
     )
 
     selected_tools = []
@@ -346,14 +420,18 @@ async def run_mcp_langgraph_assistant(
         if isinstance(message, AIMessage):
             for tool_call in message.tool_calls:
                 tool_call_lookup[tool_call["id"]] = tool_call
+
         elif isinstance(message, ToolMessage):
             tool_call = tool_call_lookup.get(message.tool_call_id)
+
             if tool_call:
-                selected_tools.append({
-                    "tool_name": f"mcp::{tool_call['name']}",
-                    "arguments": tool_call["args"],
-                    "output": str(message.content),
-                })
+                selected_tools.append(
+                    {
+                        "tool_name": f"mcp::{tool_call['name']}",
+                        "arguments": tool_call["args"],
+                        "output": str(message.content),
+                    }
+                )
 
     agent_memory.append_short_term_memory(
         user_id=user_id,
@@ -366,6 +444,7 @@ async def run_mcp_langgraph_assistant(
         (time.perf_counter() - start_time) * 1000,
         2,
     )
+
     run_id = str(uuid.uuid4())
     execution_path = final_state["execution_path"]
 
@@ -389,4 +468,3 @@ async def run_mcp_langgraph_assistant(
         "selected_tools": selected_tools,
         "latency_ms": latency_ms,
     }
-
