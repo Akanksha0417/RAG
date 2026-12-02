@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "enterprise-ai-track": {
+      "command": "C:\\PATH\\TO\\RAG\\venv\\Scripts\\python.exe",
+      "args": [
+        "C:\\PATH\\TO\\RAG\\mcp_server\\server.py"
+      ],
+      "env": {
+        "DATABASE_URL": "postgresql://<DB_USER>:<DB_PASSWORD>@localhost:5433/<DB_NAME>",
+        "MCP_TRANSPORT": "stdio"
+      }
+    }
+  }
+}
