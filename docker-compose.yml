@@ -24,9 +24,13 @@ services:
       - "8000:8000"
     env_file:
       - .env
+    environment:
+      MCP_SERVER_URL: http://mcp:8001/mcp
     depends_on:
       db:
         condition: service_healthy
+      mcp:
+        condition: service_started
   mcp:
     build: .
     container_name: lab8_mcp_server
@@ -53,3 +57,4 @@ services:
 volumes:
   postgres_data:
   redis_data:
+
