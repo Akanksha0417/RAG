@@ -1,5 +1,6 @@
 
 from typing import List, Dict, Any, Optional
+from datetime import datetime
 from pydantic import BaseModel, EmailStr, Field, ConfigDict
 
 # Authentication schemas
@@ -305,3 +306,25 @@ class GraphChatResponse(BaseModel):
     final_answer: str
     selected_tools: List[InvokedToolRecord]
     latency_ms: float
+class AgentDecisionLogResponse(BaseModel):
+    id: int
+    run_id: str
+    user_id: int
+    session_id: str
+    step_order: int
+    intent_category: str
+    tool_name: str
+    tool_input_json: Dict[str, Any]
+    tool_output: str
+    execution_path: List[str]
+    latency_ms: float
+    created_at: Optional[datetime] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class AgentObservabilitySummary(BaseModel):
+    total_agent_runs: int
+    tool_call_counts: Dict[str, int]
+    average_run_latency_ms: float
+
