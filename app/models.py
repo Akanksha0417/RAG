@@ -81,3 +81,31 @@ class RagEvalLog(Base):
         DateTime(timezone=True),
         server_default=func.now()
     )
+
+
+class AgentDecisionLog(Base):
+    __tablename__ = "agent_decision_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    run_id = Column(String, nullable=False, index=True)
+
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True
+    )
+
+    session_id = Column(String, nullable=False, index=True)
+    step_order = Column(Integer, nullable=False)
+    intent_category = Column(String, nullable=False)
+    tool_name = Column(String, nullable=False, index=True)
+    tool_input_json = Column(JSON, nullable=False)
+    tool_output = Column(Text, nullable=False)
+    execution_path = Column(JSON, nullable=False)
+    latency_ms = Column(Float, nullable=False)
+
+    created_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now()
+    )

@@ -1,6 +1,7 @@
 
 import operator
 import time
+import uuid
 from typing import Annotated, List, Literal, TypedDict
 
 from pydantic import BaseModel, Field
@@ -488,16 +489,82 @@ def run_langgraph_assistant(
         ai_text=final_answer,
     )
 
-    latency_ms = (
-        time.perf_counter() - start_time
-    ) * 1000
+    latency_ms = round(
+        (time.perf_counter() - start_time) * 1000,
+        2,
+    )
+
+    run_id = str(uuid.uuid4())
+    execution_path = final_state["execution_path"]
+
+    persist_agent_decisions(
+        db=db,
+        run_id=run_id,
+        user_id=user_id,
+        session_id=session_id,
+        intent_category=final_state["intent_category"],
+        execution_path=execution_path,
+        latency_ms=latency_ms,
+        selected_tools=selected_tools,
+    )
 
     return {
         "session_id": session_id,
         "query": query,
         "intent_category": final_state["intent_category"],
-        "execution_path": final_state["execution_path"],
+        "execution_path": execution_path,
         "final_answer": final_answer,
         "selected_tools": selected_tools,
-        "latency_ms": round(latency_ms, 2),
+        "latency_ms": latency_ms,
     }
+
+
+def persist_agent_decisions(
+    db: Session,
+    run_id: str,
+    user_id: int,
+    session_id: str,
+    intent_category: str,
+    execution_path: List[str],
+    latency_ms: float,
+    selected_tools: List[dict],
+):
+    records = []
+
+    if selected_tools:
+        for step_order, tool in enumerate(selected_tools, start=1):
+            records.append(
+                models.AgentDecisionLog(
+                    run_id=run_id,
+                    user_id=user_id,
+                    session_id=session_id,
+                    step_order=step_order,
+                    intent_category=intent_category,
+                    tool_name=tool["tool_name"],
+                    tool_input_json=tool["arguments"],
+                    tool_output=tool["output"],
+                    execution_path=execution_path,
+                    latency_ms=latency_ms,
+                )
+            )
+    else:
+        records.append(
+            models.AgentDecisionLog(
+                run_id=run_id,
+                user_id=user_id,
+                session_id=session_id,
+                step_order=0,
+                intent_category=intent_category,
+                tool_name="direct_response_no_tool",
+                tool_input_json={},
+                tool_output="No tool was invoked. Direct response generated.",
+                execution_path=execution_path,
+                latency_ms=latency_ms,
+            )
+        )
+
+    db.add_all(records)
+    db.commit()
+
+
+
