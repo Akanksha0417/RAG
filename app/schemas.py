@@ -1,4 +1,4 @@
-
+﻿
 from typing import List, Dict, Any, Optional
 from datetime import datetime
 from pydantic import BaseModel, EmailStr, Field, ConfigDict
@@ -327,4 +327,45 @@ class AgentObservabilitySummary(BaseModel):
     total_agent_runs: int
     tool_call_counts: Dict[str, int]
     average_run_latency_ms: float
+
+
+
+# Lab 24 - Capstone Chatbot Schemas
+
+class CapstoneChatRequest(BaseModel):
+    session_id: str = Field(
+        default="graduation-demo-session",
+        min_length=2,
+        max_length=64,
+    )
+    message: str = Field(..., min_length=2)
+    use_semantic_cache: bool = False
+
+
+class CapstoneChatResponse(BaseModel):
+    session_id: str
+    message: str
+    reply: str
+    intent_category: str
+    execution_path: List[str]
+    tools_used: List[InvokedToolRecord]
+    retrieved_chunks: List[Dict[str, Any]]
+    cache_hit: bool = False
+    latency_ms: float
+
+
+class ChatTurnLogResponse(BaseModel):
+    id: int
+    user_id: int
+    session_id: str
+    user_query: str
+    intent_category: str
+    tool_calls_json: List[Dict[str, Any]]
+    retrieved_chunks_json: List[Dict[str, Any]]
+    assistant_response: str
+    cache_hit: bool
+    latency_ms: float
+    created_at: Optional[datetime] = None
+
+    model_config = ConfigDict(from_attributes=True)
 

@@ -1,5 +1,4 @@
-
-services:
+﻿services:
   db:
     image: pgvector/pgvector:pg16
     container_name: ai_track_postgres
@@ -31,6 +30,7 @@ services:
         condition: service_healthy
       mcp:
         condition: service_started
+
   mcp:
     build: .
     container_name: lab8_mcp_server
@@ -44,7 +44,7 @@ services:
     depends_on:
       db:
         condition: service_healthy
-        
+
   redis:
     image: redis/redis-stack-server:latest
     container_name: ai_track_redis
@@ -54,7 +54,18 @@ services:
       - redis_data:/data
     restart: unless-stopped
 
+  ui:
+    build:
+      context: .
+      dockerfile: Dockerfile.ui
+    container_name: lab24_streamlit_ui
+    ports:
+      - "8501:8501"
+    environment:
+      API_BASE_URL: http://web:8000
+    depends_on:
+      - web
+
 volumes:
   postgres_data:
   redis_data:
-

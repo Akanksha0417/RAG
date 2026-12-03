@@ -1,22 +1,69 @@
-﻿import sys
+ï»¿import sys
 from pathlib import Path
 
 import json
 import os
+
+import jwt
 from typing import Literal, Optional
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp import FastMCP, Context
+from mcp.server.auth.middleware.auth_context import get_access_token
+from mcp.server.auth.provider import AccessToken, TokenVerifier
+from mcp.server.auth.settings import AuthSettings
 from mcp.server.transport_security import TransportSecuritySettings
 from sqlalchemy import func
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from app.database import SessionLocal
-from app import models, rag_service
+from app import models, rag_service, security
 from app.agentic_tools import _safe_eval_arithmetic
+
+
+class JWTTokenVerifier(TokenVerifier):
+    """Validate MCP bearer tokens using the existing FastAPI JWT settings."""
+
+    async def verify_token(self, token: str) -> AccessToken | None:
+        try:
+            payload = jwt.decode(
+                token,
+                security.settings.SECRET_KEY,
+                algorithms=[security.settings.ALGORITHM],
+                options={"require": ["sub", "exp"]},
+            )
+            email = payload.get("sub")
+            if not isinstance(email, str) or not email:
+                return None
+
+            db = SessionLocal()
+            try:
+                user = db.query(models.User).filter(
+                    models.User.email == email
+                ).first()
+                if user is None:
+                    return None
+                user_id = user.id
+            finally:
+                db.close()
+
+            return AccessToken(
+                token=token,
+                client_id=str(user_id),
+                scopes=["mcp:tools"],
+                expires_at=int(payload["exp"]),
+            )
+        except (jwt.InvalidTokenError, TypeError, ValueError, KeyError):
+            return None
 
 
 mcp = FastMCP(
     "Enterprise RAG MCP Server",
+    auth=AuthSettings(
+        issuer_url="http://localhost:8001",
+        resource_server_url=None,
+        required_scopes=["mcp:tools"],
+    ),
+    token_verifier=JWTTokenVerifier(),
     transport_security=TransportSecuritySettings(
         allowed_hosts=["mcp:8001", "localhost:8001", "127.0.0.1:8001"],
     ),
@@ -29,31 +76,53 @@ def search_knowledge_base(
     query: str,
     top_k: int = 3,
     source_filename: Optional[str] = None,
+    ctx: Context | None = None,
 ) -> str:
-    """Search the enterprise knowledge base for relevant document chunks."""
+    """Search the knowledge base, scoped to the authenticated user over HTTP."""
     top_k = max(1, min(top_k, 10))
     db = SessionLocal()
     try:
-        results = rag_service.search_similar_chunks(
-            db=db,
-            query=query,
-            top_k=top_k,
-            source_filename=source_filename,
+        stmt = db.query(
+            models.DocumentChunk,
+            models.DocumentChunk.embedding.cosine_distance(
+                rag_service.embeddings_model.embed_query(query)
+            ).label("distance"),
         )
-        if not results:
+
+        access_token = get_access_token()
+        if access_token is not None:
+            try:
+                user_id = int(access_token.client_id)
+            except (TypeError, ValueError):
+                return "Unable to identify the authenticated user."
+            stmt = stmt.filter(models.DocumentChunk.uploaded_by == user_id)
+
+        if source_filename:
+            stmt = stmt.filter(
+                models.DocumentChunk.source_filename == source_filename
+            )
+
+        rows = (
+            stmt.order_by("distance")
+            .limit(top_k)
+            .all()
+        )
+
+        if not rows:
             return "No matching knowledge-base documents were found."
 
-        return "\n\n".join(
-            [
+        results = []
+        for chunk, distance in rows:
+            similarity = round(max(0.0, 1.0 - float(distance)), 4)
+            results.append(
                 (
-                    f"Source: {item['source_filename']}\n"
-                    f"Chunk: {item['chunk_index']}\n"
-                    f"Similarity: {item['similarity_score']}\n"
-                    f"Content: {item['content']}"
+                    f"Source: {chunk.source_filename}\n"
+                    f"Chunk: {chunk.chunk_index}\n"
+                    f"Similarity: {similarity}\n"
+                    f"Content: {chunk.content}"
                 )
-                for item in results
-            ]
-        )
+            )
+        return "\n\n".join(results)
     finally:
         db.close()
 

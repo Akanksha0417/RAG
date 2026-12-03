@@ -8,6 +8,7 @@ from sqlalchemy import (
     ForeignKey,
     JSON,
     Float,
+    Boolean,
     func
 )
 from pgvector.sqlalchemy import Vector
@@ -109,3 +110,24 @@ class AgentDecisionLog(Base):
         DateTime(timezone=True),
         server_default=func.now()
     )
+
+
+class ChatTurnLog(Base):
+    __tablename__ = "chat_turn_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True
+    )
+    session_id = Column(String, nullable=False, index=True)
+    user_query = Column(Text, nullable=False)
+    intent_category = Column(String, nullable=True)
+    tool_calls_json = Column(JSON, nullable=True)
+    retrieved_chunks_json = Column(JSON, nullable=True)
+    assistant_response = Column(Text, nullable=False)
+    cache_hit = Column(Boolean, default=False, nullable=False)
+    latency_ms = Column(Float, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
