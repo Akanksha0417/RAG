@@ -1,6 +1,4 @@
-
-import os
-import jwt
+﻿import jwt
 
 from datetime import datetime, timedelta, timezone
 from passlib.context import CryptContext
@@ -10,11 +8,10 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import User
+from app.config import get_settings
 
 
-SECRET_KEY = os.getenv("SECRET_KEY", "lab8-development-secret-change-me")
-ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = 30
+settings = get_settings()
 
 pwd_context = CryptContext(
     schemes=["bcrypt"],
@@ -36,15 +33,15 @@ def create_access_token(data: dict):
     to_encode = data.copy()
 
     expire = datetime.now(timezone.utc) + timedelta(
-        minutes=ACCESS_TOKEN_EXPIRE_MINUTES
+        minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES
     )
 
     to_encode.update({"exp": expire})
 
     return jwt.encode(
         to_encode,
-        SECRET_KEY,
-        algorithm=ALGORITHM
+        settings.SECRET_KEY,
+        algorithm=settings.ALGORITHM
     )
 
 
@@ -61,8 +58,8 @@ def get_current_user(
     try:
         payload = jwt.decode(
             token,
-            SECRET_KEY,
-            algorithms=[ALGORITHM]
+            settings.SECRET_KEY,
+            algorithms=[settings.ALGORITHM]
         )
 
         email = payload.get("sub")
@@ -79,6 +76,7 @@ def get_current_user(
         raise credentials_exception
 
     return user
+
 
 def get_current_active_user(
     current_user: User = Depends(get_current_user)

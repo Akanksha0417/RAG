@@ -1,5 +1,6 @@
-
+ï»¿
 import os
+import re
 import sys
 import time
 import uuid
@@ -30,16 +31,19 @@ class McpAgentGraphState(TypedDict):
     execution_path: Annotated[List[str], list.__add__]
 
 
-def _get_mcp_connections():
+def _get_mcp_connections(bearer_token: str | None = None):
     mcp_url = os.getenv("MCP_SERVER_URL", "").strip()
 
     if mcp_url:
-        return {
-            "rag_mcp": {
-                "transport": "streamable_http",
-                "url": mcp_url,
-            }
+        connection = {
+            "transport": "streamable_http",
+            "url": mcp_url,
         }
+        if bearer_token:
+            connection["headers"] = {
+                "Authorization": f"Bearer {bearer_token}"
+            }
+        return {"rag_mcp": connection}
 
     project_root = Path(__file__).resolve().parent.parent
     server_script = project_root / "mcp_server" / "server.py"
@@ -78,7 +82,15 @@ def build_mcp_assistant_graph(
     available_tool_names = {tool.name for tool in mcp_tools}
 
     async def understand_node(state: McpAgentGraphState):
-        query = str(state["messages"][-1].content)
+        latest_human_message = next(
+            (
+                message
+                for message in reversed(state["messages"])
+                if isinstance(message, HumanMessage)
+            ),
+            state["messages"][-1],
+        )
+        query = str(latest_human_message.content)
         query_lower = query.lower()
 
         knowledge_keywords = [
@@ -146,7 +158,15 @@ def build_mcp_assistant_graph(
         }
 
     async def rag_retrieval_node(state: McpAgentGraphState):
-        query = str(state["messages"][-1].content)
+        latest_human_message = next(
+            (
+                message
+                for message in reversed(state["messages"])
+                if isinstance(message, HumanMessage)
+            ),
+            state["messages"][-1],
+        )
+        query = str(latest_human_message.content)
 
         query_vector = rag_service.embeddings_model.embed_query(query)
 
@@ -196,7 +216,15 @@ def build_mcp_assistant_graph(
         context = state.get("retrieved_context", "")
         intent = state.get("intent_category", "")
 
-        query = str(state["messages"][-1].content)
+        latest_human_message = next(
+            (
+                message
+                for message in reversed(state["messages"])
+                if isinstance(message, HumanMessage)
+            ),
+            state["messages"][-1],
+        )
+        query = str(latest_human_message.content)
         query_lower = query.lower()
 
         database_request = any(
@@ -221,7 +249,11 @@ def build_mcp_assistant_graph(
             "You are a helpful enterprise AI assistant. "
             "Use available MCP tools when necessary. "
             "Do not invent facts or claim tools were executed "
-            "when they were not."
+            "when they were not. "
+            "Review all prior human and assistant messages when "
+            "answering follow-up questions. Use relevant previous "
+            "answers, calculations, and tool results. Address every "
+            "item the user asks about and do not omit known results."
         )
 
         system_prompt += (
@@ -251,9 +283,58 @@ def build_mcp_assistant_graph(
             *state["messages"],
         ]
 
-        if (
-            context
-            and database_request
+        memory_recall = any(
+            phrase in query_lower
+            for phrase in [
+                "what roi did you calculate",
+                "what did you calculate",
+                "previous question",
+                "previous two questions",
+                "summarize the answers",
+                "what was the",
+                "earlier conversation",
+                "from our conversation",
+            ]
+        )
+
+        email_match = re.search(
+            r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+            query,
+        )
+
+        numeric_text = re.sub(
+            r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+            "",
+            query,
+        )
+        roi_values = re.findall(
+            r"(?<![\w.])\d[\d,]*(?:\.\d+)?",
+            numeric_text,
+        )
+        roi_values = [
+            float(value.replace(",", ""))
+            for value in roi_values
+        ]
+
+        roi_request = "roi" in query_lower and len(roi_values) >= 2
+
+        database_tool_executed = any(
+            isinstance(message, ToolMessage)
+            and message.name == "postgres_user_lookup"
+            for message in state["messages"]
+        )
+
+        finance_tool_executed = any(
+            isinstance(message, ToolMessage)
+            and message.name == "finance_calculator"
+            for message in state["messages"]
+        )
+
+        if memory_recall:
+            response = await llm.ainvoke(messages)
+
+        elif (
+            database_request
             and not database_tool_executed
             and "postgres_user_lookup" in available_tool_names
         ):
@@ -262,30 +343,47 @@ def build_mcp_assistant_graph(
                 tool_calls=[
                     {
                         "name": "postgres_user_lookup",
-                        "args": {},
+                        "args": {
+                            "email": email_match.group(0) if email_match else None
+                        },
                         "id": str(uuid.uuid4()),
                         "type": "tool_call",
                     }
                 ],
             )
 
-        elif context and database_request and database_tool_executed:
-            messages[0] = SystemMessage(
-                content=(
-                    system_prompt
-                    + "\nThe database lookup has executed. "
-                    "Use its actual result and do not call another tool."
-                )
+        elif (
+            roi_request
+            and not finance_tool_executed
+            and "finance_calculator" in available_tool_names
+        ):
+            response = AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "name": "finance_calculator",
+                        "args": {
+                            "operation": "roi",
+                            "initial_value": roi_values[0],
+                            "final_value": roi_values[1],
+                        },
+                        "id": str(uuid.uuid4()),
+                        "type": "tool_call",
+                    }
+                ],
             )
 
+        elif (
+            (database_request and database_tool_executed)
+            or (roi_request and finance_tool_executed)
+        ):
             response = await llm.ainvoke(messages)
 
-        elif intent in ("knowledge_rag", "general_chat") and not database_request:
+        elif intent in ("knowledge_rag", "general_chat"):
             response = await llm.ainvoke(messages)
 
         else:
             response = await llm_with_tools.ainvoke(messages)
-
         return {
             "messages": [response],
             "execution_path": ["agent_reason"],
@@ -351,6 +449,7 @@ async def run_mcp_langgraph_assistant(
     user_id: int,
     session_id: str,
     query: str,
+    bearer_token: str | None = None,
 ):
     start_time = time.perf_counter()
 
@@ -375,7 +474,7 @@ async def run_mcp_langgraph_assistant(
 
     initial_messages.append(HumanMessage(content=query))
 
-    mcp_client = MultiServerMCPClient(_get_mcp_connections())
+    mcp_client = MultiServerMCPClient(_get_mcp_connections(bearer_token))
 
     mcp_tools = await mcp_client.get_tools()
 

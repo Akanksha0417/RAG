@@ -797,3 +797,65 @@ def get_agent_traces_summary(
 
 
 
+
+# --------------------------------------------------
+# LAB 24 - UNIFIED CAPSTONE CHAT ENDPOINTS
+# --------------------------------------------------
+
+from . import capstone_chat
+
+
+@app.post(
+    "/chat",
+    response_model=schemas.CapstoneChatResponse,
+    tags=["Capstone Chat"],
+    summary="Unified authenticated AI chat",
+)
+async def unified_chat(
+    request: schemas.CapstoneChatRequest,
+    token: str = Depends(security.oauth2_scheme),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(
+        security.get_current_active_user
+    ),
+):
+    return await capstone_chat.run_capstone_chat(
+        db=db,
+        user_id=current_user.id,
+        session_id=request.session_id,
+        message=request.message,
+        bearer_token=token,
+        use_semantic_cache=request.use_semantic_cache,
+    )
+
+
+@app.get(
+    "/chat/history",
+    response_model=List[schemas.ChatTurnLogResponse],
+    tags=["Capstone Chat"],
+    summary="Retrieve authenticated user's chat history",
+)
+def get_capstone_chat_history(
+    session_id: Optional[str] = None,
+    skip: int = 0,
+    limit: int = 50,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(
+        security.get_current_active_user
+    ),
+):
+    query = db.query(models.ChatTurnLog).filter(
+        models.ChatTurnLog.user_id == current_user.id
+    )
+
+    if session_id:
+        query = query.filter(
+            models.ChatTurnLog.session_id == session_id
+        )
+
+    return (
+        query.order_by(models.ChatTurnLog.created_at.desc())
+        .offset(max(skip, 0))
+        .limit(min(max(limit, 1), 200))
+        .all()
+    )
