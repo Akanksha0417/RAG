@@ -499,3 +499,40 @@ class RedisMemoryInspectResponse(BaseModel):
     ttl_seconds: int
     message_count: int
     messages: List[Dict[str, Any]]
+
+# Lab 18 - LangGraph Workflow Schemas
+
+class GraphChatRequest(BaseModel):
+    session_id: str = Field(
+        default="langgraph-demo-01",
+        min_length=2,
+        max_length=64,
+        examples=["langgraph-demo-01"],
+    )
+    query: str = Field(
+        ...,
+        min_length=3,
+        description="User request routed through the LangGraph StateGraph workflow",
+        examples=[
+            "Based on our uploaded policy, what is the token TTL, and how many active developers do we have?"
+        ],
+    )
+
+
+class GraphChatResponse(BaseModel):
+    session_id: str
+    query: str
+    intent_category: str = Field(
+        ...,
+        examples=["knowledge_rag"],
+    )
+    execution_path: List[str] = Field(
+        ...,
+        description="Ordered trace of LangGraph nodes visited during execution",
+        examples=[
+            ["understand", "rag_retrieval", "agent_reason", "tools", "agent_reason", "final_respond"]
+        ],
+    )
+    final_answer: str
+    selected_tools: List[InvokedToolRecord]
+    latency_ms: float
