@@ -19,6 +19,7 @@ from . import (
     chat_memory,
     agent_service,
     agentic_tools,
+    agent_memory,
 )
 from .database import engine, get_db
 
@@ -53,7 +54,7 @@ TAGS_METADATA = [
         "name": "Agentic AI Workflows",
         "description": (
             "Dynamic multi-tool agent for knowledge search, "
-            "finance calculations, and user lookup."
+            "finance calculations, user lookup, and Redis memory."
         ),
     },
     {
@@ -596,7 +597,74 @@ def run_multi_tool_agent(
 
 
 # --------------------------------------------------
-# 13. PROTECTED: GENERATIVE AI STRUCTURED EXTRACTION
+# 13. LAB 17: REDIS-BACKED AGENT MEMORY
+# --------------------------------------------------
+
+@app.post(
+    "/agent/memory-chat",
+    response_model=schemas.AgentMemoryResponse,
+    tags=["Agentic AI Workflows"],
+    summary="Run multi-tool agent with Redis short-term memory",
+)
+def run_agent_memory_chat(
+    payload: schemas.AgentMemoryRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(
+        security.get_current_active_user
+    ),
+):
+    return agent_memory.run_agent_with_redis_memory(
+        db=db,
+        user_id=current_user.id,
+        session_id=payload.session_id,
+        query=payload.query,
+        max_history_turns=payload.max_history_turns,
+    )
+
+
+@app.get(
+    "/agent/memory/{session_id}",
+    response_model=schemas.RedisMemoryInspectResponse,
+    tags=["Agentic AI Workflows"],
+    summary="Inspect Redis agent memory",
+)
+def inspect_agent_memory(
+    session_id: str,
+    current_user: models.User = Depends(
+        security.get_current_active_user
+    ),
+):
+    return agent_memory.inspect_short_term_memory(
+        user_id=current_user.id,
+        session_id=session_id,
+    )
+
+
+@app.delete(
+    "/agent/memory/{session_id}",
+    tags=["Agentic AI Workflows"],
+    summary="Clear Redis agent memory",
+)
+def clear_agent_memory(
+    session_id: str,
+    current_user: models.User = Depends(
+        security.get_current_active_user
+    ),
+):
+    deleted = agent_memory.clear_short_term_memory(
+        user_id=current_user.id,
+        session_id=session_id,
+    )
+
+    return {
+        "session_id": session_id,
+        "deleted": deleted,
+        "message": "Memory cleared." if deleted else "No memory found.",
+    }
+
+
+# --------------------------------------------------
+# 14. PROTECTED: GENERATIVE AI STRUCTURED EXTRACTION
 # --------------------------------------------------
 
 @app.post(
@@ -640,7 +708,7 @@ def extract_genai_data(
 
 
 # --------------------------------------------------
-# 14. PROTECTED: VIEW GENERATIVE AI TOKEN USAGE
+# 15. PROTECTED: VIEW GENERATIVE AI TOKEN USAGE
 # --------------------------------------------------
 
 @app.get(
@@ -672,7 +740,7 @@ def get_genai_usage(
 
 
 # --------------------------------------------------
-# 15. PROTECTED: REAL-TIME GENAI SSE CHAT STREAMING
+# 16. PROTECTED: REAL-TIME GENAI SSE CHAT STREAMING
 # --------------------------------------------------
 
 @app.post(
@@ -701,7 +769,7 @@ async def stream_genai_chat(
 
 
 # --------------------------------------------------
-# 16. LAB 14 - CREATE CHAT SESSION
+# 17. LAB 14 - CREATE CHAT SESSION
 # --------------------------------------------------
 
 @app.post(
@@ -737,7 +805,7 @@ def create_chat_session(
 
 
 # --------------------------------------------------
-# 17. LAB 14 - SEND MESSAGE IN CHAT SESSION
+# 18. LAB 14 - SEND MESSAGE IN CHAT SESSION
 # --------------------------------------------------
 
 @app.post(
@@ -770,7 +838,7 @@ def send_session_message(
 
 
 # --------------------------------------------------
-# 18. LAB 14 - GET CHAT SESSION HISTORY
+# 19. LAB 14 - GET CHAT SESSION HISTORY
 # --------------------------------------------------
 
 @app.get(
@@ -796,7 +864,7 @@ def get_chat_session(
 
 
 # --------------------------------------------------
-# 19. LAB 14 - DELETE CHAT SESSION
+# 20. LAB 14 - DELETE CHAT SESSION
 # --------------------------------------------------
 
 @app.delete(
@@ -834,7 +902,7 @@ def delete_chat_session(
 
 
 # --------------------------------------------------
-# 20. LAB 15 - PROTECTED TOOL-CALLING AGENT
+# 21. LAB 15 - PROTECTED TOOL-CALLING AGENT
 # --------------------------------------------------
 
 @app.post(

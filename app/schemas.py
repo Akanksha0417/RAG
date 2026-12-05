@@ -456,3 +456,46 @@ class MultiToolResponse(BaseModel):
     final_answer: str
     selected_tools: List[InvokedToolRecord]
     latency_ms: float
+
+
+# --------------------------------------------------
+# LAB 17 - REDIS AGENT MEMORY SCHEMAS
+# --------------------------------------------------
+
+class AgentMemoryRequest(BaseModel):
+    session_id: str = Field(
+        default="sprint-planning-01",
+        min_length=2,
+        max_length=64,
+        description="Client-defined session identifier for grouping short-term conversation turns",
+        examples=["sprint-planning-01"],
+    )
+    query: str = Field(
+        ...,
+        min_length=2,
+        description="Current user message or follow-up instruction",
+        examples=["Now multiply that headcount by $1,800 to get our quarterly training budget."],
+    )
+    max_history_turns: int = Field(
+        default=10,
+        ge=0,
+        le=20,
+        description="Maximum number of prior messages injected into the prompt template",
+        examples=[10],
+    )
+
+
+class AgentMemoryResponse(BaseModel):
+    session_id: str
+    query: str
+    final_answer: str
+    selected_tools: List[InvokedToolRecord]
+    history_turns_injected: int
+    latency_ms: float
+
+
+class RedisMemoryInspectResponse(BaseModel):
+    session_id: str
+    ttl_seconds: int
+    message_count: int
+    messages: List[Dict[str, Any]]
