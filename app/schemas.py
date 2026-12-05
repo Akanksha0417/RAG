@@ -260,3 +260,32 @@ class ExtractionResponse(BaseModel):
     extraction_type: str
     extracted_data: Dict[str, Any]
     telemetry: TokenUsageTelemetry
+
+
+# Lab 13 - Real-Time SSE Token Streaming
+
+class StreamChatRequest(BaseModel):
+    prompt: str = Field(
+        ...,
+        min_length=3,
+        description="User prompt to stream a real-time response for",
+        examples=[
+            "Explain how FastAPI async generators enable SSE."
+        ],
+    )
+
+    system_prompt: str = Field(
+        default=(
+            "You are a helpful senior AI engineering mentor. "
+            "Provide clear, concise technical explanations."
+        ),
+        description="Optional system persona instruction",
+    )
+
+    temperature: float = Field(
+        default=0.3,
+        ge=0.0,
+        le=1.0,
+        description="Sampling temperature for response generation",
+        examples=[0.3],
+    )
