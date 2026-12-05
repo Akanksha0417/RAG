@@ -22,3 +22,4 @@ pymilvus==2.4.9
 requests==2.32.3
 langgraph==1.0.3
 langgraph-prebuilt==1.0.3
+marshmallow==3.21.3
