@@ -345,3 +345,47 @@ class ChatTurnResponse(BaseModel):
     ai_reply: str
     history_messages_used: int
     telemetry: TokenUsageTelemetry
+
+
+
+# Lab 15 - LLM Function & Tool Calling Agent
+
+class AgentRequest(BaseModel):
+    task: str = Field(
+        ...,
+        min_length=5,
+        description="Complex task or question that may require querying the knowledge base, user directory, or telemetry",
+        examples=[
+            "Search our engineering policy for token expiration rules and list all active users with role ai_engineer."
+        ],
+    )
+    max_iterations: int = Field(
+        default=4,
+        ge=1,
+        le=6,
+        description="Safety ceiling on LLM tool-calling reasoning rounds",
+        examples=[4],
+    )
+
+
+class ToolCallTrace(BaseModel):
+    tool_name: str = Field(
+        ...,
+        examples=["search_knowledge_base"]
+    )
+    arguments: Dict[str, Any] = Field(
+        ...,
+        examples=[{"query": "JWT token expiration policy"}]
+    )
+    output_preview: str = Field(
+        ...,
+        examples=["Found 2 matching chunks from engineering_policy.md..."]
+    )
+
+
+class AgentResponse(BaseModel):
+    task: str
+    final_answer: str
+    tool_calls_executed: List[ToolCallTrace]
+    iterations_used: int
+    telemetry: TokenUsageTelemetry
