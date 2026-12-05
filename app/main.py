@@ -13,7 +13,7 @@ from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import text, func
 from sqlalchemy.orm import Session
 
-from . import models, rag_service, schemas, security, semantic_cache, milvus_benchmark
+from . import models, rag_service, schemas, security, semantic_cache, milvus_benchmark, genai_service
 from .database import engine, get_db
 
 
@@ -41,6 +41,13 @@ TAGS_METADATA = [
         "description": (
             "Document ingestion, recursive text chunking, "
             "pgvector indexing, and semantic retrieval."
+        ),
+    },
+    {
+        "name": "Generative AI Extraction",
+        "description": (
+            "Structured information extraction using Ollama "
+            "with token usage telemetry."
         ),
     },
 ]
@@ -535,4 +542,81 @@ def compare_vector_stores(
             else None
         ),
         "sample_comparison": comparisons,
+    }
+
+
+# --------------------------------------------------
+# 12. PROTECTED: GENERATIVE AI STRUCTURED EXTRACTION
+# --------------------------------------------------
+
+@app.post(
+    "/genai/extract",
+    response_model=schemas.ExtractionResponse,
+    tags=["Generative AI Extraction"],
+    summary="Extract structured data using Ollama",
+)
+def extract_genai_data(
+    payload: schemas.ExtractionRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(
+        security.get_current_active_user
+    ),
+):
+    result = genai_service.extract_structured_data(payload)
+
+    telemetry = result["telemetry"]
+
+    token_log = models.GenAITokenLog(
+        user_id=current_user.id,
+        endpoint="/genai/extract",
+        model_name=telemetry["model_used"],
+        extraction_type=payload.extraction_type,
+        prompt_tokens=telemetry["prompt_tokens"],
+        completion_tokens=telemetry["completion_tokens"],
+        total_tokens=telemetry["total_tokens"],
+        latency_ms=telemetry["latency_ms"],
+    )
+
+    try:
+        db.add(token_log)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to save token usage telemetry.",
+        )
+
+    return result
+
+
+# --------------------------------------------------
+# 13. PROTECTED: VIEW GENERATIVE AI TOKEN USAGE
+# --------------------------------------------------
+
+@app.get(
+    "/genai/usage",
+    tags=["Generative AI Extraction"],
+    summary="View cumulative GenAI token usage",
+)
+def get_genai_usage(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(
+        security.get_current_active_user
+    ),
+):
+    usage = db.query(
+        func.coalesce(func.sum(models.GenAITokenLog.prompt_tokens), 0),
+        func.coalesce(func.sum(models.GenAITokenLog.completion_tokens), 0),
+        func.coalesce(func.sum(models.GenAITokenLog.total_tokens), 0),
+        func.count(models.GenAITokenLog.id),
+    ).filter(
+        models.GenAITokenLog.user_id == current_user.id
+    ).first()
+
+    return {
+        "total_extractions": usage[3],
+        "total_prompt_tokens": usage[0],
+        "total_completion_tokens": usage[1],
+        "total_tokens": usage[2],
     }

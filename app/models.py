@@ -81,3 +81,33 @@ class RagEvalLog(Base):
         DateTime(timezone=True),
         server_default=func.now()
     )
+
+# Lab 12 - Generative AI Token Telemetry
+
+class GenAITokenLog(Base):
+    __tablename__ = "genai_token_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True
+    )
+
+    endpoint = Column(String, nullable=False, index=True)
+    model_name = Column(String, nullable=False)
+    extraction_type = Column(String, nullable=True)
+
+    prompt_tokens = Column(Integer, nullable=False, default=0)
+    completion_tokens = Column(Integer, nullable=False, default=0)
+    total_tokens = Column(Integer, nullable=False, default=0)
+
+    latency_ms = Column(Float, nullable=False)
+
+    created_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False
+    )

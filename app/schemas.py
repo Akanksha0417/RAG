@@ -1,5 +1,5 @@
 
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Literal
 from pydantic import BaseModel, EmailStr, Field, ConfigDict
 
 # Authentication schemas
@@ -121,6 +121,7 @@ class AskRequest(BaseModel):
     )
 
 class AskResponse(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
     question: str
     answer: str = Field(
         ...,
@@ -195,3 +196,67 @@ class BenchmarkRequest(BaseModel):
     questions: List[str] = Field(..., min_length=1)
     top_k: int = Field(default=3, ge=1, le=20)
     source_filename: Optional[str] = None
+
+
+# Lab 12 - Generative AI Structured Extraction
+
+class SupportTicketExtraction(BaseModel):
+    customer_name: Optional[str] = Field(
+        None,
+        description="Customer or reporter name if mentioned"
+    )
+    category: Literal[
+        "billing",
+        "authentication",
+        "bug_report",
+        "feature_request",
+        "general"
+    ]
+    priority: Literal["low", "medium", "high", "critical"]
+    sentiment: Literal[
+        "positive",
+        "neutral",
+        "frustrated",
+        "angry"
+    ]
+    summary: str
+    action_items: List[str]
+
+
+class CandidateProfileExtraction(BaseModel):
+    full_name: str
+    total_years_experience: float = Field(ge=0)
+    primary_skills: List[str]
+    highest_education: Optional[str] = None
+    recommended_track: Literal[
+        "data_engineering",
+        "cognitive_ai",
+        "backend_platform",
+        "general"
+    ]
+
+
+class TokenUsageTelemetry(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
+    model_used: str
+    prompt_tokens: int
+    completion_tokens: int
+    total_tokens: int
+    latency_ms: float
+
+
+class ExtractionRequest(BaseModel):
+    raw_text: str = Field(..., min_length=15)
+    extraction_type: Literal[
+        "support_ticket",
+        "candidate_profile"
+    ] = "support_ticket"
+    temperature: float = Field(default=0.0, ge=0.0, le=1.0)
+    max_tokens: int = Field(default=512, ge=64, le=2048)
+
+
+class ExtractionResponse(BaseModel):
+    extraction_type: str
+    extracted_data: Dict[str, Any]
+    telemetry: TokenUsageTelemetry
