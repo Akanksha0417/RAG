@@ -94,6 +94,36 @@ docker compose ps
 - FastAPI Swagger documentation: http://localhost:8000/docs
 - MCP server: http://localhost:8001
 
+## API Usage Example
+
+The FastAPI backend provides an authenticated chat endpoint.
+
+1. Open http://localhost:8000/docs.
+2. Use the `/login` endpoint to authenticate and obtain an access token.
+3. Use the access token as a Bearer token when calling `POST /chat`.
+
+Example request (Windows PowerShell):
+
+```powershell
+$token = "<ACCESS_TOKEN>"
+
+$body = @{
+    session_id = "demo-session"
+    message = "What does the enterprise policy say?"
+    use_semantic_cache = $false
+} | ConvertTo-Json
+
+Invoke-RestMethod `
+    -Uri "http://localhost:8000/chat" `
+    -Method Post `
+    -Headers @{ Authorization = "Bearer $token" } `
+    -ContentType "application/json" `
+    -Body $body
+```
+
+Replace `<ACCESS_TOKEN>` with the token returned by the login endpoint. Never place real tokens or credentials in the README.
+
+
 ### 6. Stop the Application
 
 ```bash
