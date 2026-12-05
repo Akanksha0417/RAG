@@ -9,7 +9,16 @@ from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import text, func
 from sqlalchemy.orm import Session
 
-from . import models, rag_service, schemas, security, semantic_cache, milvus_benchmark, genai_service
+from . import (
+    models,
+    rag_service,
+    schemas,
+    security,
+    semantic_cache,
+    milvus_benchmark,
+    genai_service,
+    chat_memory,
+)
 from .database import engine, get_db
 
 
@@ -52,6 +61,13 @@ TAGS_METADATA = [
         "Authenticated real-time Ollama token streaming "
         "using Server-Sent Events (SSE)."
     ),
+    },
+        {
+        "name": "Generative AI Services",
+        "description": (
+            "Stateful multi-turn chat sessions with PostgreSQL "
+            "conversation history and Redis caching."
+        ),
     },
 ]
 
@@ -652,3 +668,137 @@ async def stream_genai_chat(
             "X-Accel-Buffering": "no",
         },
     )
+
+
+# --------------------------------------------------
+# 15. LAB 14 - CREATE CHAT SESSION
+# --------------------------------------------------
+
+@app.post(
+    "/genai/sessions",
+    response_model=schemas.ChatSessionResponse,
+    status_code=status.HTTP_201_CREATED,
+    tags=["Generative AI Services"],
+    summary="Create a new chat session",
+)
+def create_chat_session(
+    payload: schemas.ChatSessionCreate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(
+        security.get_current_active_user
+    ),
+):
+    session = models.ChatSession(
+        user_id=current_user.id,
+        title=payload.title,
+        system_prompt=(
+            payload.system_prompt
+            if payload.system_prompt is not None
+            else "You are a helpful AI engineering assistant. "
+                 "Maintain context across conversation turns."
+        ),
+    )
+
+    db.add(session)
+    db.commit()
+    db.refresh(session)
+
+    return session
+
+
+# --------------------------------------------------
+# 16. LAB 14 - SEND MESSAGE IN CHAT SESSION
+# --------------------------------------------------
+
+@app.post(
+    "/genai/sessions/{session_id}/messages",
+    response_model=schemas.ChatTurnResponse,
+    tags=["Generative AI Services"],
+    summary="Send a message and receive a context-aware reply",
+)
+def send_session_message(
+    session_id: int,
+    payload: schemas.ChatTurnRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(
+        security.get_current_active_user
+    ),
+):
+    session = chat_memory.get_user_session_or_404(
+        db=db,
+        session_id=session_id,
+        user_id=current_user.id,
+    )
+
+    return chat_memory.send_chat_turn(
+        db=db,
+        session=session,
+        user_id=current_user.id,
+        user_message=payload.message,
+        max_history_messages=payload.max_history_messages,
+    )
+
+
+# --------------------------------------------------
+# 17. LAB 14 - GET CHAT SESSION HISTORY
+# --------------------------------------------------
+
+@app.get(
+    "/genai/sessions/{session_id}",
+    response_model=schemas.ChatSessionResponse,
+    tags=["Generative AI Services"],
+    summary="Retrieve chat session and complete message history",
+)
+def get_chat_session(
+    session_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(
+        security.get_current_active_user
+    ),
+):
+    session = chat_memory.get_user_session_or_404(
+        db=db,
+        session_id=session_id,
+        user_id=current_user.id,
+    )
+
+    return session
+
+
+# --------------------------------------------------
+# 18. LAB 14 - DELETE CHAT SESSION
+# --------------------------------------------------
+
+@app.delete(
+    "/genai/sessions/{session_id}",
+    tags=["Generative AI Services"],
+    summary="Delete a chat session and its messages",
+)
+def delete_chat_session(
+    session_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(
+        security.get_current_active_user
+    ),
+):
+    session = chat_memory.get_user_session_or_404(
+        db=db,
+        session_id=session_id,
+        user_id=current_user.id,
+    )
+
+    # Remove the session's Redis history cache.
+    try:
+        semantic_cache.redis_client.delete(
+            f"chat:session:{session_id}"
+        )
+    except Exception:
+        pass
+
+    db.delete(session)
+    db.commit()
+
+    return {
+        "message": "Chat session deleted successfully",
+        "session_id": session_id,
+    }
