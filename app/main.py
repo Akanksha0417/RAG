@@ -4,7 +4,6 @@ from fastapi import (
     Response,
 )
 from fastapi.responses import StreamingResponse
-
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import text, func
 from sqlalchemy.orm import Session
@@ -19,6 +18,7 @@ from . import (
     genai_service,
     chat_memory,
     agent_service,
+    agentic_tools,
 )
 from .database import engine, get_db
 
@@ -50,6 +50,13 @@ TAGS_METADATA = [
         ),
     },
     {
+        "name": "Agentic AI Workflows",
+        "description": (
+            "Dynamic multi-tool agent for knowledge search, "
+            "finance calculations, and user lookup."
+        ),
+    },
+    {
         "name": "Generative AI Extraction",
         "description": (
             "Structured information extraction using Ollama "
@@ -57,13 +64,13 @@ TAGS_METADATA = [
         ),
     },
     {
-    "name": "Generative AI Streaming",
-    "description": (
-        "Authenticated real-time Ollama token streaming "
-        "using Server-Sent Events (SSE)."
-    ),
+        "name": "Generative AI Streaming",
+        "description": (
+            "Authenticated real-time Ollama token streaming "
+            "using Server-Sent Events (SSE)."
+        ),
     },
-        {
+    {
         "name": "Generative AI Services",
         "description": (
             "Stateful multi-turn chat sessions and LLM tool-calling "
@@ -193,7 +200,6 @@ async def ingest_document_endpoint(
         user_id=current_user.id,
     )
 
-    # Clear semantic cache because the knowledge base has changed.
     semantic_cache.clear_semantic_cache()
 
     sample_previews = [
@@ -272,7 +278,6 @@ def search_knowledge_base(
         503: {"model": schemas.ErrorResponse, "description": "LLM provider configuration error"},
     },
 )
-
 def ask_knowledge_base(
     payload: schemas.AskRequest,
     response: Response,
@@ -297,6 +302,7 @@ def ask_knowledge_base(
 
     return result
 
+
 # --------------------------------------------------
 # 8. PROTECTED: CLEAR REDIS SEMANTIC CACHE
 # --------------------------------------------------
@@ -318,6 +324,7 @@ def clear_rag_cache(
         "message": "Semantic cache cleared successfully",
         "deleted_keys": deleted_count,
     }
+
 
 # --------------------------------------------------
 # 9. PROTECTED: VIEW RAG EVALUATION LOGS
@@ -363,6 +370,7 @@ def get_rag_evaluations(
         ],
     }
 
+
 # --------------------------------------------------
 # 10. PROTECTED: UPDATE HUMAN EVALUATION SCORE
 # --------------------------------------------------
@@ -404,6 +412,7 @@ def update_rag_evaluation_score(
 
     return evaluation
 
+
 # --------------------------------------------------
 # 11. PROTECTED: PGVECTOR VS MILVUS BENCHMARK
 # --------------------------------------------------
@@ -425,7 +434,6 @@ def compare_vector_stores(
     import statistics
     import os
 
-    # Measure Milvus setup and synchronization time.
     setup_start = time.perf_counter()
 
     milvus_client, chunks_indexed = (
@@ -442,7 +450,6 @@ def compare_vector_stores(
             detail="No document chunks are available for benchmarking.",
         )
 
-    # Measure database storage footprints.
     pgvector_storage_bytes = db.execute(
         text(
             "SELECT pg_total_relation_size("
@@ -465,8 +472,6 @@ def compare_vector_stores(
     filter_matches = 0
 
     for question in payload.questions:
-
-        # Search pgvector.
         start = time.perf_counter()
 
         pg_results = rag_service.search_similar_chunks(
@@ -479,7 +484,6 @@ def compare_vector_stores(
         pg_latency = (time.perf_counter() - start) * 1000
         pgvector_times.append(pg_latency)
 
-        # Search Milvus using the same query and filter.
         start = time.perf_counter()
 
         milvus_results = milvus_benchmark.search_milvus(
@@ -492,7 +496,6 @@ def compare_vector_stores(
         milvus_latency = (time.perf_counter() - start) * 1000
         milvus_times.append(milvus_latency)
 
-        # Compare top-1 chunk IDs.
         pg_top_id = pg_results[0]["id"] if pg_results else None
         milvus_top_id = (
             milvus_results[0]["id"] if milvus_results else None
@@ -503,7 +506,6 @@ def compare_vector_stores(
         if agreement:
             agreements += 1
 
-        # Verify metadata filtering in both databases.
         if payload.source_filename:
             pg_filtered = all(
                 item["source_filename"] == payload.source_filename
@@ -527,7 +529,6 @@ def compare_vector_stores(
             "milvus_latency_ms": round(milvus_latency, 2),
         })
 
-    # Calculate P95 latency.
     def calculate_p95(values):
         if len(values) < 2:
             return round(values[0], 2)
@@ -567,7 +568,35 @@ def compare_vector_stores(
 
 
 # --------------------------------------------------
-# 12. PROTECTED: GENERATIVE AI STRUCTURED EXTRACTION
+# 12. PROTECTED: AGENTIC AI MULTI-TOOL CHAT
+# --------------------------------------------------
+
+@app.post(
+    "/agent/tools-chat",
+    response_model=schemas.MultiToolResponse,
+    tags=["Agentic AI Workflows"],
+    summary="Run the dynamic multi-tool AI agent",
+    description="Dynamically selects and executes the available agent tools.",
+    responses={
+        401: {"description": "Unauthorized access"},
+    },
+)
+def run_multi_tool_agent(
+    payload: schemas.MultiToolRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(
+        security.get_current_active_user
+    ),
+):
+    return agentic_tools.execute_multi_tool_query(
+        db=db,
+        query=payload.query,
+        user_id=current_user.id,
+    )
+
+
+# --------------------------------------------------
+# 13. PROTECTED: GENERATIVE AI STRUCTURED EXTRACTION
 # --------------------------------------------------
 
 @app.post(
@@ -584,7 +613,6 @@ def extract_genai_data(
     ),
 ):
     result = genai_service.extract_structured_data(payload)
-
     telemetry = result["telemetry"]
 
     token_log = models.GenAITokenLog(
@@ -612,7 +640,7 @@ def extract_genai_data(
 
 
 # --------------------------------------------------
-# 13. PROTECTED: VIEW GENERATIVE AI TOKEN USAGE
+# 14. PROTECTED: VIEW GENERATIVE AI TOKEN USAGE
 # --------------------------------------------------
 
 @app.get(
@@ -644,7 +672,7 @@ def get_genai_usage(
 
 
 # --------------------------------------------------
-# 14. PROTECTED: REAL-TIME GENAI SSE CHAT STREAMING
+# 15. PROTECTED: REAL-TIME GENAI SSE CHAT STREAMING
 # --------------------------------------------------
 
 @app.post(
@@ -673,7 +701,7 @@ async def stream_genai_chat(
 
 
 # --------------------------------------------------
-# 15. LAB 14 - CREATE CHAT SESSION
+# 16. LAB 14 - CREATE CHAT SESSION
 # --------------------------------------------------
 
 @app.post(
@@ -709,7 +737,7 @@ def create_chat_session(
 
 
 # --------------------------------------------------
-# 16. LAB 14 - SEND MESSAGE IN CHAT SESSION
+# 17. LAB 14 - SEND MESSAGE IN CHAT SESSION
 # --------------------------------------------------
 
 @app.post(
@@ -742,7 +770,7 @@ def send_session_message(
 
 
 # --------------------------------------------------
-# 17. LAB 14 - GET CHAT SESSION HISTORY
+# 18. LAB 14 - GET CHAT SESSION HISTORY
 # --------------------------------------------------
 
 @app.get(
@@ -768,7 +796,7 @@ def get_chat_session(
 
 
 # --------------------------------------------------
-# 18. LAB 14 - DELETE CHAT SESSION
+# 19. LAB 14 - DELETE CHAT SESSION
 # --------------------------------------------------
 
 @app.delete(
@@ -789,7 +817,6 @@ def delete_chat_session(
         user_id=current_user.id,
     )
 
-    # Remove the session's Redis history cache.
     try:
         semantic_cache.redis_client.delete(
             f"chat:session:{session_id}"
@@ -805,8 +832,9 @@ def delete_chat_session(
         "session_id": session_id,
     }
 
+
 # --------------------------------------------------
-# 19. LAB 15 - PROTECTED TOOL-CALLING AGENT
+# 20. LAB 15 - PROTECTED TOOL-CALLING AGENT
 # --------------------------------------------------
 
 @app.post(

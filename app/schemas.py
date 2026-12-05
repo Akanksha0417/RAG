@@ -3,7 +3,10 @@ from typing import List, Dict, Any, Optional, Literal
 from datetime import datetime
 from pydantic import BaseModel, EmailStr, Field, ConfigDict
 
-# Authentication schemas
+
+# --------------------------------------------------
+# AUTHENTICATION SCHEMAS
+# --------------------------------------------------
 
 class UserCreate(BaseModel):
     email: EmailStr
@@ -20,13 +23,17 @@ class Token(BaseModel):
     token_type: str = "bearer"
 
 
-# RAG ingestion schemas
+# --------------------------------------------------
+# RAG INGESTION SCHEMAS
+# --------------------------------------------------
 
 class ChunkPreview(BaseModel):
     chunk_index: int = Field(..., examples=[0])
     content: str = Field(
         ...,
-        examples=["FastAPI is a modern, high-performance web framework for building APIs..."]
+        examples=[
+            "FastAPI is a modern, high-performance web framework for building APIs..."
+        ]
     )
     metadata_json: Dict[str, Any] = Field(
         ...,
@@ -45,7 +52,9 @@ class IngestResponse(BaseModel):
     sample_chunks: List[ChunkPreview]
 
 
-# RAG vector search schemas
+# --------------------------------------------------
+# RAG VECTOR SEARCH SCHEMAS
+# --------------------------------------------------
 
 class VectorSearchRequest(BaseModel):
     query: str = Field(
@@ -91,7 +100,9 @@ class AskRequest(BaseModel):
         ...,
         min_length=5,
         description="Natural language question to answer using ingested documents",
-        examples=["What is our engineering policy on API authentication and token expiration?"],
+        examples=[
+            "What is our engineering policy on API authentication and token expiration?"
+        ],
     )
 
     top_k: int = Field(
@@ -121,8 +132,10 @@ class AskRequest(BaseModel):
         description="Whether to use Redis semantic caching",
     )
 
+
 class AskResponse(BaseModel):
     model_config = ConfigDict(protected_namespaces=())
+
     question: str
     answer: str = Field(
         ...,
@@ -149,10 +162,14 @@ class AskResponse(BaseModel):
         description="Similarity score of the matched cached question",
     )
 
+
 class ErrorResponse(BaseModel):
     detail: str
 
-# Lab 11 - RAG Evaluation Schemas
+
+# --------------------------------------------------
+# LAB 11 - RAG EVALUATION SCHEMAS
+# --------------------------------------------------
 
 class EvalScoreUpdate(BaseModel):
     relevance_score: int = Field(
@@ -178,6 +195,7 @@ class RagEvalResponse(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
+
 class VectorStoreBenchmarkResult(BaseModel):
     queries_tested: int
     chunks_indexed: int
@@ -193,13 +211,16 @@ class VectorStoreBenchmarkResult(BaseModel):
     metadata_filter_parity: Optional[bool] = None
     sample_comparison: List[Dict[str, Any]]
 
+
 class BenchmarkRequest(BaseModel):
     questions: List[str] = Field(..., min_length=1)
     top_k: int = Field(default=3, ge=1, le=20)
     source_filename: Optional[str] = None
 
 
-# Lab 12 - Generative AI Structured Extraction
+# --------------------------------------------------
+# LAB 12 - GENERATIVE AI STRUCTURED EXTRACTION
+# --------------------------------------------------
 
 class SupportTicketExtraction(BaseModel):
     customer_name: Optional[str] = Field(
@@ -263,7 +284,9 @@ class ExtractionResponse(BaseModel):
     telemetry: TokenUsageTelemetry
 
 
-# Lab 13 - Real-Time SSE Token Streaming
+# --------------------------------------------------
+# LAB 13 - REAL-TIME SSE TOKEN STREAMING
+# --------------------------------------------------
 
 class StreamChatRequest(BaseModel):
     prompt: str = Field(
@@ -291,7 +314,10 @@ class StreamChatRequest(BaseModel):
         examples=[0.3],
     )
 
-# Lab 14 - Stateful Multi-Turn Chat Memory
+
+# --------------------------------------------------
+# LAB 14 - STATEFUL MULTI-TURN CHAT MEMORY
+# --------------------------------------------------
 
 class ChatSessionCreate(BaseModel):
     title: str = Field(
@@ -347,14 +373,18 @@ class ChatTurnResponse(BaseModel):
     telemetry: TokenUsageTelemetry
 
 
-
-# Lab 15 - LLM Function & Tool Calling Agent
+# --------------------------------------------------
+# LAB 15 - LLM FUNCTION & TOOL CALLING AGENT
+# --------------------------------------------------
 
 class AgentRequest(BaseModel):
     task: str = Field(
         ...,
         min_length=5,
-        description="Complex task or question that may require querying the knowledge base, user directory, or telemetry",
+        description=(
+            "Complex task or question that may require querying "
+            "the knowledge base, user directory, or telemetry"
+        ),
         examples=[
             "Search our engineering policy for token expiration rules and list all active users with role ai_engineer."
         ],
@@ -389,3 +419,40 @@ class AgentResponse(BaseModel):
     tool_calls_executed: List[ToolCallTrace]
     iterations_used: int
     telemetry: TokenUsageTelemetry
+
+
+# --------------------------------------------------
+# LAB 16 - AGENTIC AI MULTI-TOOL AGENT SCHEMAS
+# --------------------------------------------------
+
+class MultiToolRequest(BaseModel):
+    query: str = Field(
+        ...,
+        min_length=4,
+        description="Natural language query for the multi-tool agent",
+        examples=[
+            "Calculate the ROI for an investment and look up a user"
+        ]
+    )
+
+
+class InvokedToolRecord(BaseModel):
+    tool_name: str = Field(
+        ...,
+        examples=["postgres_user_lookup"]
+    )
+    arguments: Dict[str, Any] = Field(
+        ...,
+        examples=[{"email": "user@example.com"}]
+    )
+    output: str = Field(
+        ...,
+        examples=["User lookup completed."]
+    )
+
+
+class MultiToolResponse(BaseModel):
+    query: str
+    final_answer: str
+    selected_tools: List[InvokedToolRecord]
+    latency_ms: float
