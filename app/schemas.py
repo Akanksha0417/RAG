@@ -1,9 +1,13 @@
 
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Literal
 from datetime import datetime
+
 from pydantic import BaseModel, EmailStr, Field, ConfigDict
 
-# Authentication schemas
+
+# --------------------------------------------------
+# AUTHENTICATION SCHEMAS
+# --------------------------------------------------
 
 class UserCreate(BaseModel):
     email: EmailStr
@@ -20,13 +24,17 @@ class Token(BaseModel):
     token_type: str = "bearer"
 
 
-# RAG ingestion schemas
+# --------------------------------------------------
+# RAG INGESTION SCHEMAS
+# --------------------------------------------------
 
 class ChunkPreview(BaseModel):
     chunk_index: int = Field(..., examples=[0])
     content: str = Field(
         ...,
-        examples=["FastAPI is a modern, high-performance web framework for building APIs..."]
+        examples=[
+            "FastAPI is a modern, high-performance web framework for building APIs..."
+        ]
     )
     metadata_json: Dict[str, Any] = Field(
         ...,
@@ -45,7 +53,9 @@ class IngestResponse(BaseModel):
     sample_chunks: List[ChunkPreview]
 
 
-# RAG vector search schemas
+# --------------------------------------------------
+# RAG VECTOR SEARCH SCHEMAS
+# --------------------------------------------------
 
 class VectorSearchRequest(BaseModel):
     query: str = Field(
@@ -91,7 +101,9 @@ class AskRequest(BaseModel):
         ...,
         min_length=5,
         description="Natural language question to answer using ingested documents",
-        examples=["What is our engineering policy on API authentication and token expiration?"],
+        examples=[
+            "What is our engineering policy on API authentication and token expiration?"
+        ],
     )
 
     top_k: int = Field(
@@ -121,7 +133,10 @@ class AskRequest(BaseModel):
         description="Whether to use Redis semantic caching",
     )
 
+
 class AskResponse(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
     question: str
     answer: str = Field(
         ...,
@@ -148,10 +163,14 @@ class AskResponse(BaseModel):
         description="Similarity score of the matched cached question",
     )
 
+
 class ErrorResponse(BaseModel):
     detail: str
 
-# Lab 11 - RAG Evaluation Schemas
+
+# --------------------------------------------------
+# LAB 11 - RAG EVALUATION SCHEMAS
+# --------------------------------------------------
 
 class EvalScoreUpdate(BaseModel):
     relevance_score: int = Field(
@@ -177,6 +196,7 @@ class RagEvalResponse(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
+
 class VectorStoreBenchmarkResult(BaseModel):
     queries_tested: int
     chunks_indexed: int
@@ -192,19 +212,228 @@ class VectorStoreBenchmarkResult(BaseModel):
     metadata_filter_parity: Optional[bool] = None
     sample_comparison: List[Dict[str, Any]]
 
+
 class BenchmarkRequest(BaseModel):
     questions: List[str] = Field(..., min_length=1)
     top_k: int = Field(default=3, ge=1, le=20)
     source_filename: Optional[str] = None
 
-# Lab 16 - Agentic AI Multi-Tool Agent Schemas
+
+# --------------------------------------------------
+# LAB 12 - GENERATIVE AI STRUCTURED EXTRACTION
+# --------------------------------------------------
+
+class SupportTicketExtraction(BaseModel):
+    customer_name: Optional[str] = Field(
+        None,
+        description="Customer or reporter name if mentioned"
+    )
+    category: Literal[
+        "billing",
+        "authentication",
+        "bug_report",
+        "feature_request",
+        "general"
+    ]
+    priority: Literal["low", "medium", "high", "critical"]
+    sentiment: Literal[
+        "positive",
+        "neutral",
+        "frustrated",
+        "angry"
+    ]
+    summary: str
+    action_items: List[str]
+
+
+class CandidateProfileExtraction(BaseModel):
+    full_name: str
+    total_years_experience: float = Field(ge=0)
+    primary_skills: List[str]
+    highest_education: Optional[str] = None
+    recommended_track: Literal[
+        "data_engineering",
+        "cognitive_ai",
+        "backend_platform",
+        "general"
+    ]
+
+
+class TokenUsageTelemetry(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
+    model_used: str
+    prompt_tokens: int
+    completion_tokens: int
+    total_tokens: int
+    latency_ms: float
+
+
+class ExtractionRequest(BaseModel):
+    raw_text: str = Field(..., min_length=15)
+    extraction_type: Literal[
+        "support_ticket",
+        "candidate_profile"
+    ] = "support_ticket"
+    temperature: float = Field(default=0.0, ge=0.0, le=1.0)
+    max_tokens: int = Field(default=512, ge=64, le=2048)
+
+
+class ExtractionResponse(BaseModel):
+    extraction_type: str
+    extracted_data: Dict[str, Any]
+    telemetry: TokenUsageTelemetry
+
+
+# --------------------------------------------------
+# LAB 13 - REAL-TIME SSE TOKEN STREAMING
+# --------------------------------------------------
+
+class StreamChatRequest(BaseModel):
+    prompt: str = Field(
+        ...,
+        min_length=3,
+        description="User prompt to stream a real-time response for",
+        examples=[
+            "Explain how FastAPI async generators enable SSE."
+        ],
+    )
+
+    system_prompt: str = Field(
+        default=(
+            "You are a helpful senior AI engineering mentor. "
+            "Provide clear, concise technical explanations."
+        ),
+        description="Optional system persona instruction",
+    )
+
+    temperature: float = Field(
+        default=0.3,
+        ge=0.0,
+        le=1.0,
+        description="Sampling temperature for response generation",
+        examples=[0.3],
+    )
+
+
+# --------------------------------------------------
+# LAB 14 - STATEFUL MULTI-TURN CHAT MEMORY
+# --------------------------------------------------
+
+class ChatSessionCreate(BaseModel):
+    title: str = Field(
+        default="Architecture Brainstorm",
+        max_length=200,
+        examples=["FastAPI & RAG Architecture Review"]
+    )
+    system_prompt: Optional[str] = Field(
+        None,
+        description="Optional custom system prompt for this conversation session"
+    )
+
+
+class ChatMessageItem(BaseModel):
+    id: int
+    role: str
+    content: str
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ChatSessionResponse(BaseModel):
+    id: int
+    title: str
+    system_prompt: str
+    created_at: datetime
+    messages: List[ChatMessageItem] = Field(default_factory=list)
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ChatTurnRequest(BaseModel):
+    message: str = Field(
+        ...,
+        min_length=1,
+        description="User message to send in this conversation"
+    )
+    max_history_messages: int = Field(
+        default=10,
+        ge=0,
+        le=30,
+        description="Maximum number of previous messages to include",
+        examples=[10]
+    )
+
+
+class ChatTurnResponse(BaseModel):
+    session_id: int
+    user_message: str
+    ai_reply: str
+    history_messages_used: int
+    telemetry: TokenUsageTelemetry
+
+
+# --------------------------------------------------
+# LAB 15 - LLM FUNCTION & TOOL CALLING AGENT
+# --------------------------------------------------
+
+class AgentRequest(BaseModel):
+    task: str = Field(
+        ...,
+        min_length=5,
+        description=(
+            "Complex task or question that may require querying "
+            "the knowledge base, user directory, or telemetry"
+        ),
+        examples=[
+            "Search our engineering policy for token expiration rules and list all active users with role ai_engineer."
+        ],
+    )
+    max_iterations: int = Field(
+        default=4,
+        ge=1,
+        le=6,
+        description="Safety ceiling on LLM tool-calling reasoning rounds",
+        examples=[4],
+    )
+
+
+class ToolCallTrace(BaseModel):
+    tool_name: str = Field(
+        ...,
+        examples=["search_knowledge_base"]
+    )
+    arguments: Dict[str, Any] = Field(
+        ...,
+        examples=[{"query": "JWT token expiration policy"}]
+    )
+    output_preview: str = Field(
+        ...,
+        examples=["Found 2 matching chunks from engineering_policy.md..."]
+    )
+
+
+class AgentResponse(BaseModel):
+    task: str
+    final_answer: str
+    tool_calls_executed: List[ToolCallTrace]
+    iterations_used: int
+    telemetry: TokenUsageTelemetry
+
+
+# --------------------------------------------------
+# LAB 16 - AGENTIC AI MULTI-TOOL AGENT SCHEMAS
+# --------------------------------------------------
 
 class MultiToolRequest(BaseModel):
     query: str = Field(
         ...,
         min_length=4,
         description="Natural language query for the multi-tool agent",
-        examples=["Calculate the ROI for an investment and look up a user"]
+        examples=[
+            "Calculate the ROI for an investment and look up a user"
+        ]
     )
 
 
@@ -230,7 +459,9 @@ class MultiToolResponse(BaseModel):
     latency_ms: float
 
 
-# Lab 17 - Redis Agent Memory Schemas
+# --------------------------------------------------
+# LAB 17 - REDIS AGENT MEMORY SCHEMAS
+# --------------------------------------------------
 
 class AgentMemoryRequest(BaseModel):
     session_id: str = Field(
@@ -270,7 +501,10 @@ class RedisMemoryInspectResponse(BaseModel):
     message_count: int
     messages: List[Dict[str, Any]]
 
-# Lab 18 - LangGraph Workflow Schemas
+
+# --------------------------------------------------
+# LAB 18 - LANGGRAPH WORKFLOW SCHEMAS
+# --------------------------------------------------
 
 class GraphChatRequest(BaseModel):
     session_id: str = Field(
@@ -306,6 +540,12 @@ class GraphChatResponse(BaseModel):
     final_answer: str
     selected_tools: List[InvokedToolRecord]
     latency_ms: float
+
+
+# --------------------------------------------------
+# LAB 19 - AGENT OBSERVABILITY SCHEMAS
+# --------------------------------------------------
+
 class AgentDecisionLogResponse(BaseModel):
     id: int
     run_id: str
@@ -327,4 +567,3 @@ class AgentObservabilitySummary(BaseModel):
     total_agent_runs: int
     tool_call_counts: Dict[str, int]
     average_run_latency_ms: float
-
