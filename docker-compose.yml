@@ -27,7 +27,20 @@ services:
     depends_on:
       db:
         condition: service_healthy
-
+  mcp:
+    build: .
+    container_name: lab8_mcp_server
+    command: ["python", "-m", "mcp_server.server"]
+    ports:
+      - "8001:8001"
+    env_file:
+      - .env
+    environment:
+      MCP_TRANSPORT: streamable-http
+    depends_on:
+      db:
+        condition: service_healthy
+        
   redis:
     image: redis/redis-stack-server:latest
     container_name: ai_track_redis
