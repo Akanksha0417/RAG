@@ -1,7 +1,7 @@
 
 services:
   db:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:0.8.7-pg16-trixie
     container_name: ai_track_postgres
     environment:
       POSTGRES_DB: lab8_db
@@ -12,7 +12,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d lab8_db"]
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/5432'"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -31,6 +31,7 @@ services:
         condition: service_healthy
       mcp:
         condition: service_started
+
   mcp:
     build: .
     container_name: lab8_mcp_server
@@ -44,7 +45,7 @@ services:
     depends_on:
       db:
         condition: service_healthy
-        
+
   redis:
     image: redis/redis-stack-server:latest
     container_name: ai_track_redis
@@ -57,4 +58,3 @@ services:
 volumes:
   postgres_data:
   redis_data:
-

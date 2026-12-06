@@ -1,15 +1,11 @@
 
 from typing import List, Optional
+
 from fastapi import (
-    Depends,
-    FastAPI,
-    File,
-    HTTPException,
-    UploadFile,
-    status,
+    Depends, FastAPI, File, HTTPException, UploadFile, status,
     Response,
 )
-
+from fastapi.responses import StreamingResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import text, func
 from sqlalchemy.orm import Session
@@ -21,6 +17,9 @@ from . import (
     security,
     semantic_cache,
     milvus_benchmark,
+    genai_service,
+    chat_memory,
+    agent_service,
     agentic_tools,
     agent_memory,
     langgraph_agent,
@@ -57,7 +56,38 @@ TAGS_METADATA = [
     },
     {
         "name": "Agentic AI Workflows",
-        "description": "Dynamic multi-tool agent for knowledge search, finance calculations, and user lookup.",
+        "description": (
+            "Dynamic multi-tool agent, LangGraph workflows, "
+            "and Redis short-term memory."
+        ),
+    },
+    {
+        "name": "Agent Observability",
+        "description": (
+            "Agent decision traces, tool usage, and execution metrics."
+        ),
+    },
+    {
+        "name": "Generative AI Extraction",
+        "description": (
+            "Structured information extraction using Ollama "
+            "with token usage telemetry."
+        ),
+    },
+    {
+        "name": "Generative AI Streaming",
+        "description": (
+            "Authenticated real-time Ollama token streaming "
+            "using Server-Sent Events (SSE)."
+        ),
+    },
+    {
+        "name": "Generative AI Services",
+        "description": (
+            "Stateful multi-turn chat sessions and LLM tool-calling "
+            "agents with PostgreSQL conversation history, Redis "
+            "caching, and enterprise platform tools."
+        ),
     },
 ]
 
@@ -181,7 +211,6 @@ async def ingest_document_endpoint(
         user_id=current_user.id,
     )
 
-    # Clear semantic cache because the knowledge base has changed.
     semantic_cache.clear_semantic_cache()
 
     sample_previews = [
@@ -260,7 +289,6 @@ def search_knowledge_base(
         503: {"model": schemas.ErrorResponse, "description": "LLM provider configuration error"},
     },
 )
-
 def ask_knowledge_base(
     payload: schemas.AskRequest,
     response: Response,
@@ -285,6 +313,7 @@ def ask_knowledge_base(
 
     return result
 
+
 # --------------------------------------------------
 # 8. PROTECTED: CLEAR REDIS SEMANTIC CACHE
 # --------------------------------------------------
@@ -306,6 +335,7 @@ def clear_rag_cache(
         "message": "Semantic cache cleared successfully",
         "deleted_keys": deleted_count,
     }
+
 
 # --------------------------------------------------
 # 9. PROTECTED: VIEW RAG EVALUATION LOGS
@@ -351,6 +381,7 @@ def get_rag_evaluations(
         ],
     }
 
+
 # --------------------------------------------------
 # 10. PROTECTED: UPDATE HUMAN EVALUATION SCORE
 # --------------------------------------------------
@@ -392,6 +423,7 @@ def update_rag_evaluation_score(
 
     return evaluation
 
+
 # --------------------------------------------------
 # 11. PROTECTED: PGVECTOR VS MILVUS BENCHMARK
 # --------------------------------------------------
@@ -413,7 +445,6 @@ def compare_vector_stores(
     import statistics
     import os
 
-    # Measure Milvus setup and synchronization time.
     setup_start = time.perf_counter()
 
     milvus_client, chunks_indexed = (
@@ -430,7 +461,6 @@ def compare_vector_stores(
             detail="No document chunks are available for benchmarking.",
         )
 
-    # Measure database storage footprints.
     pgvector_storage_bytes = db.execute(
         text(
             "SELECT pg_total_relation_size("
@@ -453,8 +483,6 @@ def compare_vector_stores(
     filter_matches = 0
 
     for question in payload.questions:
-
-        # Search pgvector.
         start = time.perf_counter()
 
         pg_results = rag_service.search_similar_chunks(
@@ -467,7 +495,6 @@ def compare_vector_stores(
         pg_latency = (time.perf_counter() - start) * 1000
         pgvector_times.append(pg_latency)
 
-        # Search Milvus using the same query and filter.
         start = time.perf_counter()
 
         milvus_results = milvus_benchmark.search_milvus(
@@ -480,7 +507,6 @@ def compare_vector_stores(
         milvus_latency = (time.perf_counter() - start) * 1000
         milvus_times.append(milvus_latency)
 
-        # Compare top-1 chunk IDs.
         pg_top_id = pg_results[0]["id"] if pg_results else None
         milvus_top_id = (
             milvus_results[0]["id"] if milvus_results else None
@@ -491,7 +517,6 @@ def compare_vector_stores(
         if agreement:
             agreements += 1
 
-        # Verify metadata filtering in both databases.
         if payload.source_filename:
             pg_filtered = all(
                 item["source_filename"] == payload.source_filename
@@ -515,7 +540,6 @@ def compare_vector_stores(
             "milvus_latency_ms": round(milvus_latency, 2),
         })
 
-    # Calculate P95 latency.
     def calculate_p95(values):
         if len(values) < 2:
             return round(values[0], 2)
@@ -552,6 +576,7 @@ def compare_vector_stores(
         ),
         "sample_comparison": comparisons,
     }
+
 
 # --------------------------------------------------
 # 12. PROTECTED: AGENTIC AI MULTI-TOOL CHAT
@@ -647,6 +672,7 @@ def clear_agent_memory(
         "message": "Memory cleared." if deleted else "No memory found.",
     }
 
+
 # --------------------------------------------------
 # 14. LAB 18: LANGGRAPH AGENT WORKFLOW
 # --------------------------------------------------
@@ -698,6 +724,7 @@ async def run_mcp_langgraph_chat(
         query=payload.query,
     )
 
+
 @app.get(
     "/agent/graph/diagram",
     tags=["Agentic AI Workflows"],
@@ -717,6 +744,12 @@ def get_langgraph_diagram(
     return {
         "diagram": graph.get_graph().draw_mermaid()
     }
+
+
+# --------------------------------------------------
+# 15. LAB 19: AGENT OBSERVABILITY
+# --------------------------------------------------
+
 @app.get(
     "/agent/traces",
     response_model=List[schemas.AgentDecisionLogResponse],
@@ -794,6 +827,289 @@ def get_agent_traces_summary(
     }
 
 
+# --------------------------------------------------
+# 16. PROTECTED: GENERATIVE AI STRUCTURED EXTRACTION
+# --------------------------------------------------
+
+@app.post(
+    "/genai/extract",
+    response_model=schemas.ExtractionResponse,
+    tags=["Generative AI Extraction"],
+    summary="Extract structured data using Ollama",
+)
+def extract_genai_data(
+    payload: schemas.ExtractionRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(
+        security.get_current_active_user
+    ),
+):
+    result = genai_service.extract_structured_data(payload)
+    telemetry = result["telemetry"]
+
+    token_log = models.GenAITokenLog(
+        user_id=current_user.id,
+        endpoint="/genai/extract",
+        model_name=telemetry["model_used"],
+        extraction_type=payload.extraction_type,
+        prompt_tokens=telemetry["prompt_tokens"],
+        completion_tokens=telemetry["completion_tokens"],
+        total_tokens=telemetry["total_tokens"],
+        latency_ms=telemetry["latency_ms"],
+    )
+
+    try:
+        db.add(token_log)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to save token usage telemetry.",
+        )
+
+    return result
 
 
+# --------------------------------------------------
+# 17. PROTECTED: VIEW GENERATIVE AI TOKEN USAGE
+# --------------------------------------------------
 
+@app.get(
+    "/genai/usage",
+    tags=["Generative AI Extraction"],
+    summary="View cumulative GenAI token usage",
+)
+def get_genai_usage(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(
+        security.get_current_active_user
+    ),
+):
+    usage = db.query(
+        func.coalesce(func.sum(models.GenAITokenLog.prompt_tokens), 0),
+        func.coalesce(func.sum(models.GenAITokenLog.completion_tokens), 0),
+        func.coalesce(func.sum(models.GenAITokenLog.total_tokens), 0),
+        func.count(models.GenAITokenLog.id),
+    ).filter(
+        models.GenAITokenLog.user_id == current_user.id
+    ).first()
+
+    return {
+        "total_extractions": usage[3],
+        "total_prompt_tokens": usage[0],
+        "total_completion_tokens": usage[1],
+        "total_tokens": usage[2],
+    }
+
+
+# --------------------------------------------------
+# 18. PROTECTED: REAL-TIME GENAI SSE CHAT STREAMING
+# --------------------------------------------------
+
+@app.post(
+    "/genai/chat/stream",
+    tags=["Generative AI Streaming"],
+    summary="Stream Ollama responses using Server-Sent Events",
+)
+async def stream_genai_chat(
+    payload: schemas.StreamChatRequest,
+    current_user: models.User = Depends(
+        security.get_current_active_user
+    ),
+):
+    return StreamingResponse(
+        genai_service.stream_chat_events(
+            request=payload,
+            current_user_id=current_user.id,
+        ),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+# --------------------------------------------------
+# 19. LAB 14 - CREATE CHAT SESSION
+# --------------------------------------------------
+
+@app.post(
+    "/genai/sessions",
+    response_model=schemas.ChatSessionResponse,
+    status_code=status.HTTP_201_CREATED,
+    tags=["Generative AI Services"],
+    summary="Create a new chat session",
+)
+def create_chat_session(
+    payload: schemas.ChatSessionCreate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(
+        security.get_current_active_user
+    ),
+):
+    session = models.ChatSession(
+        user_id=current_user.id,
+        title=payload.title,
+        system_prompt=(
+            payload.system_prompt
+            if payload.system_prompt is not None
+            else "You are a helpful AI engineering assistant. "
+                 "Maintain context across conversation turns."
+        ),
+    )
+
+    db.add(session)
+    db.commit()
+    db.refresh(session)
+
+    return session
+
+
+# --------------------------------------------------
+# 20. LAB 14 - SEND MESSAGE IN CHAT SESSION
+# --------------------------------------------------
+
+@app.post(
+    "/genai/sessions/{session_id}/messages",
+    response_model=schemas.ChatTurnResponse,
+    tags=["Generative AI Services"],
+    summary="Send a message and receive a context-aware reply",
+)
+def send_session_message(
+    session_id: int,
+    payload: schemas.ChatTurnRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(
+        security.get_current_active_user
+    ),
+):
+    session = chat_memory.get_user_session_or_404(
+        db=db,
+        session_id=session_id,
+        user_id=current_user.id,
+    )
+
+    return chat_memory.send_chat_turn(
+        db=db,
+        session=session,
+        user_id=current_user.id,
+        user_message=payload.message,
+        max_history_messages=payload.max_history_messages,
+    )
+
+
+# --------------------------------------------------
+# 21. LAB 14 - GET CHAT SESSION HISTORY
+# --------------------------------------------------
+
+@app.get(
+    "/genai/sessions/{session_id}",
+    response_model=schemas.ChatSessionResponse,
+    tags=["Generative AI Services"],
+    summary="Retrieve chat session and complete message history",
+)
+def get_chat_session(
+    session_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(
+        security.get_current_active_user
+    ),
+):
+    session = chat_memory.get_user_session_or_404(
+        db=db,
+        session_id=session_id,
+        user_id=current_user.id,
+    )
+
+    return session
+
+
+# --------------------------------------------------
+# 22. LAB 14 - DELETE CHAT SESSION
+# --------------------------------------------------
+
+@app.delete(
+    "/genai/sessions/{session_id}",
+    tags=["Generative AI Services"],
+    summary="Delete a chat session and its messages",
+)
+def delete_chat_session(
+    session_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(
+        security.get_current_active_user
+    ),
+):
+    session = chat_memory.get_user_session_or_404(
+        db=db,
+        session_id=session_id,
+        user_id=current_user.id,
+    )
+
+    try:
+        semantic_cache.redis_client.delete(
+            f"chat:session:{session_id}"
+        )
+    except Exception:
+        pass
+
+    db.delete(session)
+    db.commit()
+
+    return {
+        "message": "Chat session deleted successfully",
+        "session_id": session_id,
+    }
+
+
+# --------------------------------------------------
+# 23. LAB 15 - PROTECTED TOOL-CALLING AGENT
+# --------------------------------------------------
+
+@app.post(
+    "/genai/agent",
+    response_model=schemas.AgentResponse,
+    tags=["Generative AI Services"],
+    summary="Run an LLM agent with enterprise tools",
+)
+def run_genai_agent(
+    payload: schemas.AgentRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(
+        security.get_current_active_user
+    ),
+):
+    result = agent_service.run_agent(
+        task=payload.task,
+        db=db,
+        current_user=current_user,
+        max_iterations=payload.max_iterations,
+    )
+
+    telemetry = result["telemetry"]
+
+    token_log = models.GenAITokenLog(
+        user_id=current_user.id,
+        endpoint="/genai/agent",
+        model_name=telemetry["model_used"],
+        extraction_type="tool_calling_agent",
+        prompt_tokens=telemetry["prompt_tokens"],
+        completion_tokens=telemetry["completion_tokens"],
+        total_tokens=telemetry["total_tokens"],
+        latency_ms=telemetry["latency_ms"],
+    )
+
+    try:
+        db.add(token_log)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to save agent token usage telemetry.",
+        )
+
+    return result
