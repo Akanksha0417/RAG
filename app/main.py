@@ -1,4 +1,6 @@
 
+from typing import List, Optional
+
 from fastapi import (
     Depends, FastAPI, File, HTTPException, UploadFile, status,
     Response,
@@ -56,6 +58,12 @@ TAGS_METADATA = [
         "description": (
             "Dynamic multi-tool agent, LangGraph workflows, "
             "and Redis short-term memory."
+        ),
+    },
+    {
+        "name": "Agent Observability",
+        "description": (
+            "Agent decision traces, tool usage, and execution metrics."
         ),
     },
     {
@@ -716,7 +724,88 @@ def get_langgraph_diagram(
 
 
 # --------------------------------------------------
-# 15. PROTECTED: GENERATIVE AI STRUCTURED EXTRACTION
+# 15. LAB 19: AGENT OBSERVABILITY
+# --------------------------------------------------
+
+@app.get(
+    "/agent/traces",
+    response_model=List[schemas.AgentDecisionLogResponse],
+    tags=["Agent Observability"],
+    summary="Retrieve agent decision traces",
+)
+def get_agent_traces(
+    session_id: Optional[str] = None,
+    tool_name: Optional[str] = None,
+    skip: int = 0,
+    limit: int = 100,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(
+        security.get_current_active_user
+    ),
+):
+    query = db.query(models.AgentDecisionLog).filter(
+        models.AgentDecisionLog.user_id == current_user.id
+    )
+
+    if session_id:
+        query = query.filter(
+            models.AgentDecisionLog.session_id == session_id
+        )
+
+    if tool_name:
+        query = query.filter(
+            models.AgentDecisionLog.tool_name == tool_name
+        )
+
+    return (
+        query.order_by(models.AgentDecisionLog.created_at.desc())
+        .offset(skip)
+        .limit(min(limit, 500))
+        .all()
+    )
+
+
+@app.get(
+    "/agent/traces/summary",
+    response_model=schemas.AgentObservabilitySummary,
+    tags=["Agent Observability"],
+    summary="Get agent observability summary",
+)
+def get_agent_traces_summary(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(
+        security.get_current_active_user
+    ),
+):
+    records = db.query(models.AgentDecisionLog).filter(
+        models.AgentDecisionLog.user_id == current_user.id
+    ).all()
+
+    run_latencies = {}
+    tool_call_counts = {}
+
+    for record in records:
+        run_latencies[record.run_id] = record.latency_ms
+
+        if record.tool_name != "direct_response_no_tool":
+            tool_call_counts[record.tool_name] = (
+                tool_call_counts.get(record.tool_name, 0) + 1
+            )
+
+    average_latency = (
+        sum(run_latencies.values()) / len(run_latencies)
+        if run_latencies else 0.0
+    )
+
+    return {
+        "total_agent_runs": len(run_latencies),
+        "tool_call_counts": tool_call_counts,
+        "average_run_latency_ms": round(average_latency, 2),
+    }
+
+
+# --------------------------------------------------
+# 16. PROTECTED: GENERATIVE AI STRUCTURED EXTRACTION
 # --------------------------------------------------
 
 @app.post(
@@ -760,7 +849,7 @@ def extract_genai_data(
 
 
 # --------------------------------------------------
-# 16. PROTECTED: VIEW GENERATIVE AI TOKEN USAGE
+# 17. PROTECTED: VIEW GENERATIVE AI TOKEN USAGE
 # --------------------------------------------------
 
 @app.get(
@@ -792,7 +881,7 @@ def get_genai_usage(
 
 
 # --------------------------------------------------
-# 17. PROTECTED: REAL-TIME GENAI SSE CHAT STREAMING
+# 18. PROTECTED: REAL-TIME GENAI SSE CHAT STREAMING
 # --------------------------------------------------
 
 @app.post(
@@ -821,7 +910,7 @@ async def stream_genai_chat(
 
 
 # --------------------------------------------------
-# 18. LAB 14 - CREATE CHAT SESSION
+# 19. LAB 14 - CREATE CHAT SESSION
 # --------------------------------------------------
 
 @app.post(
@@ -857,7 +946,7 @@ def create_chat_session(
 
 
 # --------------------------------------------------
-# 19. LAB 14 - SEND MESSAGE IN CHAT SESSION
+# 20. LAB 14 - SEND MESSAGE IN CHAT SESSION
 # --------------------------------------------------
 
 @app.post(
@@ -890,7 +979,7 @@ def send_session_message(
 
 
 # --------------------------------------------------
-# 20. LAB 14 - GET CHAT SESSION HISTORY
+# 21. LAB 14 - GET CHAT SESSION HISTORY
 # --------------------------------------------------
 
 @app.get(
@@ -916,7 +1005,7 @@ def get_chat_session(
 
 
 # --------------------------------------------------
-# 21. LAB 14 - DELETE CHAT SESSION
+# 22. LAB 14 - DELETE CHAT SESSION
 # --------------------------------------------------
 
 @app.delete(
@@ -954,7 +1043,7 @@ def delete_chat_session(
 
 
 # --------------------------------------------------
-# 22. LAB 15 - PROTECTED TOOL-CALLING AGENT
+# 23. LAB 15 - PROTECTED TOOL-CALLING AGENT
 # --------------------------------------------------
 
 @app.post(

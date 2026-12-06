@@ -1,6 +1,7 @@
 
 from typing import List, Dict, Any, Optional, Literal
 from datetime import datetime
+
 from pydantic import BaseModel, EmailStr, Field, ConfigDict
 
 
@@ -500,7 +501,10 @@ class RedisMemoryInspectResponse(BaseModel):
     message_count: int
     messages: List[Dict[str, Any]]
 
-# Lab 18 - LangGraph Workflow Schemas
+
+# --------------------------------------------------
+# LAB 18 - LANGGRAPH WORKFLOW SCHEMAS
+# --------------------------------------------------
 
 class GraphChatRequest(BaseModel):
     session_id: str = Field(
@@ -536,3 +540,30 @@ class GraphChatResponse(BaseModel):
     final_answer: str
     selected_tools: List[InvokedToolRecord]
     latency_ms: float
+
+
+# --------------------------------------------------
+# LAB 19 - AGENT OBSERVABILITY SCHEMAS
+# --------------------------------------------------
+
+class AgentDecisionLogResponse(BaseModel):
+    id: int
+    run_id: str
+    user_id: int
+    session_id: str
+    step_order: int
+    intent_category: str
+    tool_name: str
+    tool_input_json: Dict[str, Any]
+    tool_output: str
+    execution_path: List[str]
+    latency_ms: float
+    created_at: Optional[datetime] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class AgentObservabilitySummary(BaseModel):
+    total_agent_runs: int
+    tool_call_counts: Dict[str, int]
+    average_run_latency_ms: float
