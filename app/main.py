@@ -23,6 +23,7 @@ from . import (
     agentic_tools,
     agent_memory,
     langgraph_agent,
+    mcp_langgraph_agent,
 )
 from .database import engine, get_db
 
@@ -695,6 +696,28 @@ def run_langgraph_chat(
     ),
 ):
     return langgraph_agent.run_langgraph_assistant(
+        db=db,
+        user_id=current_user.id,
+        session_id=payload.session_id,
+        query=payload.query,
+    )
+
+
+@app.post(
+    "/agent/mcp-graph",
+    response_model=schemas.GraphChatResponse,
+    tags=["Agentic AI Workflows"],
+    summary="Run the MCP-powered LangGraph agent",
+    description="Uses dynamically discovered MCP tools with Redis memory and agent decision observability.",
+)
+async def run_mcp_langgraph_chat(
+    payload: schemas.GraphChatRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(
+        security.get_current_active_user
+    ),
+):
+    return await mcp_langgraph_agent.run_mcp_langgraph_assistant(
         db=db,
         user_id=current_user.id,
         session_id=payload.session_id,
