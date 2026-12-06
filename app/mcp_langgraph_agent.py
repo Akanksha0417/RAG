@@ -1,5 +1,4 @@
-ï»¿
-import os
+﻿import os
 import re
 import sys
 import time
@@ -373,10 +372,35 @@ def build_mcp_assistant_graph(
                 ],
             )
 
-        elif (
-            (database_request and database_tool_executed)
-            or (roi_request and finance_tool_executed)
-        ):
+        elif roi_request and finance_tool_executed:
+            finance_tool_message = next(
+                (
+                    message
+                    for message in reversed(state["messages"])
+                    if isinstance(message, ToolMessage)
+                    and message.name == "finance_calculator"
+                ),
+                None,
+            )
+            tool_content = (
+                str(finance_tool_message.content)
+                if finance_tool_message is not None
+                else ""
+            )
+            roi_match = re.search(
+                r"roi_percent[\"']?\s*:\s*(-?\d+(?:\.\d+)?)",
+                tool_content,
+            )
+
+            if roi_match:
+                roi_percent = float(roi_match.group(1))
+                response = AIMessage(
+                    content=f"The ROI is {roi_percent:.1f}%."
+                )
+            else:
+                response = await llm.ainvoke(messages)
+
+        elif database_request and database_tool_executed:
             response = await llm.ainvoke(messages)
 
         elif intent in ("knowledge_rag", "general_chat"):
