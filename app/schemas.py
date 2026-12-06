@@ -105,7 +105,6 @@ class AskRequest(BaseModel):
             "What is our engineering policy on API authentication and token expiration?"
         ],
     )
-
     top_k: int = Field(
         default=3,
         ge=1,
@@ -113,7 +112,6 @@ class AskRequest(BaseModel):
         description="Maximum number of context chunks to retrieve from pgvector",
         examples=[3],
     )
-
     min_similarity: float = Field(
         default=0.30,
         ge=0.0,
@@ -121,13 +119,11 @@ class AskRequest(BaseModel):
         description="Minimum similarity threshold required to include a chunk",
         examples=[0.30],
     )
-
     source_filename: Optional[str] = Field(
         None,
         description="Optional filter to restrict answering to a specific uploaded document",
         examples=["engineering_policy.md"],
     )
-
     use_cache: bool = Field(
         default=True,
         description="Whether to use Redis semantic caching",
@@ -152,12 +148,10 @@ class AskResponse(BaseModel):
         description="End-to-end retrieval and generation latency in milliseconds",
         examples=[642.5],
     )
-
     cache_hit: bool = Field(
         default=False,
         description="Whether the response was served from semantic cache",
     )
-
     cache_similarity: Optional[float] = Field(
         default=None,
         description="Similarity score of the matched cached question",
@@ -298,7 +292,6 @@ class StreamChatRequest(BaseModel):
             "Explain how FastAPI async generators enable SSE."
         ],
     )
-
     system_prompt: str = Field(
         default=(
             "You are a helpful senior AI engineering mentor. "
@@ -306,7 +299,6 @@ class StreamChatRequest(BaseModel):
         ),
         description="Optional system persona instruction",
     )
-
     temperature: float = Field(
         default=0.3,
         ge=0.0,
@@ -567,3 +559,45 @@ class AgentObservabilitySummary(BaseModel):
     total_agent_runs: int
     tool_call_counts: Dict[str, int]
     average_run_latency_ms: float
+
+
+# --------------------------------------------------
+# LAB 24 - CAPSTONE CHATBOT SCHEMAS
+# --------------------------------------------------
+
+class CapstoneChatRequest(BaseModel):
+    session_id: str = Field(
+        default="graduation-demo-session",
+        min_length=2,
+        max_length=64,
+    )
+    message: str = Field(..., min_length=2)
+    use_semantic_cache: bool = False
+
+
+class CapstoneChatResponse(BaseModel):
+    session_id: str
+    message: str
+    reply: str
+    intent_category: str
+    execution_path: List[str]
+    tools_used: List[InvokedToolRecord]
+    retrieved_chunks: List[Dict[str, Any]]
+    cache_hit: bool = False
+    latency_ms: float
+
+
+class ChatTurnLogResponse(BaseModel):
+    id: int
+    user_id: int
+    session_id: str
+    user_query: str
+    intent_category: Optional[str] = None
+    tool_calls_json: Optional[List[Dict[str, Any]]] = None
+    retrieved_chunks_json: Optional[List[Dict[str, Any]]] = None
+    assistant_response: str
+    cache_hit: bool
+    latency_ms: float
+    created_at: Optional[datetime] = None
+
+    model_config = ConfigDict(from_attributes=True)

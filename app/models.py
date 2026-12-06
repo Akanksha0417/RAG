@@ -8,6 +8,7 @@ from sqlalchemy import (
     ForeignKey,
     JSON,
     Float,
+    Boolean,
     func,
 )
 from sqlalchemy.orm import relationship
@@ -113,19 +114,43 @@ class AgentDecisionLog(Base):
     )
 
     session_id = Column(String, nullable=False, index=True)
-
     step_order = Column(Integer, nullable=False)
-
     intent_category = Column(String, nullable=False)
-
     tool_name = Column(String, nullable=False, index=True)
-
     tool_input_json = Column(JSON, nullable=False)
-
     tool_output = Column(Text, nullable=False)
-
     execution_path = Column(JSON, nullable=False)
+    latency_ms = Column(Float, nullable=False)
 
+    created_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now()
+    )
+
+
+# --------------------------------------------------
+# LAB 24 - CAPSTONE CHAT TURN LOG
+# --------------------------------------------------
+
+class ChatTurnLog(Base):
+    __tablename__ = "chat_turn_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True
+    )
+
+    session_id = Column(String, nullable=False, index=True)
+    user_query = Column(Text, nullable=False)
+    intent_category = Column(String, nullable=True)
+    tool_calls_json = Column(JSON, nullable=True)
+    retrieved_chunks_json = Column(JSON, nullable=True)
+    assistant_response = Column(Text, nullable=False)
+    cache_hit = Column(Boolean, default=False, nullable=False)
     latency_ms = Column(Float, nullable=False)
 
     created_at = Column(
@@ -151,17 +176,11 @@ class GenAITokenLog(Base):
     )
 
     endpoint = Column(String, nullable=False, index=True)
-
     model_name = Column(String, nullable=False)
-
     extraction_type = Column(String, nullable=True)
-
     prompt_tokens = Column(Integer, nullable=False, default=0)
-
     completion_tokens = Column(Integer, nullable=False, default=0)
-
     total_tokens = Column(Integer, nullable=False, default=0)
-
     latency_ms = Column(Float, nullable=False)
 
     created_at = Column(
@@ -240,7 +259,6 @@ class ChatMessage(Base):
     )
 
     role = Column(String(20), nullable=False)
-
     content = Column(Text, nullable=False)
 
     created_at = Column(

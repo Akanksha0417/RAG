@@ -1,5 +1,4 @@
-
-services:
+﻿services:
   db:
     image: pgvector/pgvector:0.8.7-pg16-trixie
     container_name: ai_track_postgres
@@ -54,6 +53,18 @@ services:
     volumes:
       - redis_data:/data
     restart: unless-stopped
+
+  ui:
+    build:
+      context: .
+      dockerfile: Dockerfile.ui
+    container_name: lab24_streamlit_ui
+    ports:
+      - "8501:8501"
+    environment:
+      API_BASE_URL: http://web:8000
+    depends_on:
+      - web
 
 volumes:
   postgres_data:
